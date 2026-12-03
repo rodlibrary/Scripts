@@ -6,7 +6,7 @@ Each folder has its own README with setup steps, commands and options. Open a fo
 
 | Folder | What it's for | Runs on |
 |---|---|---|
-| [**arks**](arks/) | Generate Archival Resource Keys (ARKs) and publish them to the resolver repository, [rodlibrary/Resolver](https://github.com/rodlibrary/Resolver) (`resolve.csv`: `ark`, `p_path`, the same format as `redirects.csv` in [rodlibrary/Redirects](https://github.com/rodlibrary/Redirects)); add each ARK once it's in an asset's MODS in Preservica (weekly on GitHub Actions) | Local / GitHub Actions |
+| [**arks**](arks/) | Generate Archival Resource Keys (ARKs) and publish them to the resolver repository, [rodlibrary/ARK_Resolver](https://github.com/rodlibrary/ARK_Resolver) (`resolve.csv`: `ark`, `p_path`, the same format as `redirects.csv` in [rodlibrary/Redirects](https://github.com/rodlibrary/Redirects)); add each ARK once it's in an asset's MODS in Preservica (weekly on GitHub Actions) | Local / GitHub Actions |
 | [**checksums**](checksums/) | Generate SHA-256 checksums for every file in a folder | Windows |
 | [**file_mgmt**](file_mgmt/) | Sort files into folders by name, merge PDFs per folder, remove empty folders | Windows |
 | [**google_drive**](google_drive/) | Copy Google Drive folders to archival storage with rclone, keeping file dates and a metadata manifest | HPC |
@@ -18,7 +18,7 @@ Each folder has its own README with setup steps, commands and options. Open a fo
 | [**pii**](pii/) | Find and redact personal information: quick PDF scan, Presidio with human review, and an HPC pipeline | Local / HPC |
 | [**preservica**](preservica/) | Export Preservica metadata to CSV (also weekly on GitHub Actions); read, download and update records through the API or Postman; write download counts into asset metadata; report storage use (hot and cold) and monthly figures for the DCDS stats sheet with Postman | Local / GitHub Actions / Postman |
 | [**transcription**](transcription/) | Speech to text with Whisper / WhisperX (with speaker labels) | HPC |
-| [**video**](https://github.com/rodlibrary/video_pipeline) | Multi-stage AV collection pipeline: transcripts, keyframes, AI descriptions and discovery outputs. Lives in its own repository, [rodlibrary/video_pipeline](https://github.com/rodlibrary/video_pipeline) | Local / HPC |
+| [**video**](https://github.com/rodlibrary/VideoPipeline) | Multi-stage AV collection pipeline: transcripts, keyframes, AI descriptions and discovery outputs. Lives in its own repository, [rodlibrary/VideoPipeline](https://github.com/rodlibrary/VideoPipeline) | Local / HPC |
 | [**virus_scan**](virus_scan/) | Scan a folder with Microsoft Defender and export detections to CSV | Windows |
 | [**web_archiving**](web_archiving/) | Find uni.edu PDFs missing from Archive-It, review them in Excel and export seed lists for Archive-It; count the web pages on uni.edu; report Archive-It's monthly totals (crawls, web pages, TB) as a CSV | Local |
 

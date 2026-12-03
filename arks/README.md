@@ -1,6 +1,6 @@
 # ARKs
 
-Mint Archival Resource Keys (ARKs), publish them to the resolver repository on GitHub ([rodlibrary/Resolver](https://github.com/rodlibrary/Resolver)), where Apache resolves them, and add each ARK to the resolver automatically once it's catalogued in Preservica.
+Mint Archival Resource Keys (ARKs), publish them to the resolver repository on GitHub ([rodlibrary/ARK_Resolver](https://github.com/rodlibrary/ARK_Resolver)), where Apache resolves them, and add each ARK to the resolver automatically once it's catalogued in Preservica.
 
 The resolver works like the ScholarWorks redirects in [rodlibrary/Redirects](https://github.com/rodlibrary/Redirects): one CSV with two columns of full addresses, checked by the same rules. Redirects' `redirects.csv` maps old ScholarWorks addresses (`dc_path`) to Preservica (`p_path`). The resolver's `resolve.csv` maps ARKs (`ark`) to Preservica (`p_path`).
 
@@ -10,7 +10,7 @@ arks.csv ──generate_arks.py──▶ ark_master_list.csv   every ARK ever mi
 Preservica MODS (Archival Resource Key, Location (URL))
         └──match_preservica.py (weekly)──▶ resolve.csv   ARKs found: ark → the asset's portal page
                                                   │
-                               rodlibrary/Resolver ▼ main ──▶ Apache on library.uni.edu
+                           rodlibrary/ARK_Resolver ▼ main ──▶ Apache on library.uni.edu
 ```
 
 | File | What it does | Runs on |
@@ -32,7 +32,7 @@ Preservica MODS (Archival Resource Key, Location (URL))
 
 The resolver repository holds the copies of record. The scripts always start from its copies and merge your local rows in, so they never overwrite newer rows.
 
-**[rodlibrary/Resolver](https://github.com/rodlibrary/Resolver) is public**, so everything pushed there (`resolve.csv`, `ark_master_list.csv` with each ARK's identifier and title, and `match_report.csv`) can be read by anyone. Don't put anything in those columns that shouldn't be public.
+**[rodlibrary/ARK_Resolver](https://github.com/rodlibrary/ARK_Resolver) is public**, so everything pushed there (`resolve.csv`, `ark_master_list.csv` with each ARK's identifier and title, and `match_report.csv`) can be read by anyone. Don't put anything in those columns that shouldn't be public.
 
 ## What an ARK looks like
 
@@ -68,7 +68,7 @@ What's **not** in `resolve.csv`:
 * **ARKs with nowhere to go yet.** Every minted ARK is in `ark_master_list.csv`. One minted without a `url` is added to `resolve.csv` only when `match_preservica.py` finds it in an asset's MODS. `check_resolve.py --master-list ark_master_list.csv` lists the ARKs still waiting.
 * **Old ScholarWorks addresses.** Those go in `redirects.csv` in [rodlibrary/Redirects](https://github.com/rodlibrary/Redirects).
 
-To fix a row by hand, edit `resolve.csv` in rodlibrary/Resolver: paste the right `p_path`, or set it to `410` for a withdrawn item. Then run `python3 check_resolve.py --from-github` to check it. The scripts never change a row that's already there, unless you run `match_preservica.py --overwrite`, and even then they never change a `410`.
+To fix a row by hand, edit `resolve.csv` in rodlibrary/ARK_Resolver: paste the right `p_path`, or set it to `410` for a withdrawn item. Then run `python3 check_resolve.py --from-github` to check it. The scripts never change a row that's already there, unless you run `match_preservica.py --overwrite`, and even then they never change a `410`.
 
 Until November 2026 `resolve.csv` had seven columns (`dc_path`, `dc_article`, `ark`, `preservica_ref`, `target_url`, `status`, `notes`). If the scripts meet a file in that layout, such as an old local copy, they convert it: `active` rows keep their `target_url` as `p_path`, `withdrawn` rows become `410`, and `unmatched` rows are left out, since their ARKs are in the master list. The `resolve_paths.csv` export is gone too, since `resolve.csv` now has the same two columns.
 
@@ -104,7 +104,7 @@ In PowerShell, set the token with `$env:GITHUB_TOKEN = "github_pat_your_token_he
 
 - `arks.csv` is the input. It's the default, so you don't need to name it. To use a different file, put its path first: `python3 generate_arks.py other.csv output --push-to-github`.
 - `output` is the base name for this run's files: the script writes `output.csv` and `output.anvl`.
-- `--push-to-github` first pulls `resolve.csv` and `ark_master_list.csv` from [rodlibrary/Resolver](https://github.com/rodlibrary/Resolver) and merges them into your copies. It then mints the ARKs and pushes both files back. You don't need to download them before each run. Nothing is minted if GitHub can't be reached, if `GITHUB_TOKEN` isn't set, or if GitHub's `resolve.csv` breaks the [rules](#resolvecsv).
+- `--push-to-github` first pulls `resolve.csv` and `ark_master_list.csv` from [rodlibrary/ARK_Resolver](https://github.com/rodlibrary/ARK_Resolver) and merges them into your copies. It then mints the ARKs and pushes both files back. You don't need to download them before each run. Nothing is minted if GitHub can't be reached, if `GITHUB_TOKEN` isn't set, or if GitHub's `resolve.csv` breaks the [rules](#resolvecsv).
 - `--match-preservica` also runs the Preservica matching before the push, so one command does all three steps. It needs the Preservica login: see [Add ARKs found in Preservica](#add-arks-found-in-preservica-match_preservicapy).
 - Leave `--push-to-github` off to run locally without GitHub.
 
@@ -125,7 +125,7 @@ In PowerShell, set the token with `$env:GITHUB_TOKEN = "github_pat_your_token_he
 | `--ark-base` | Address ARKs resolve at, for the `ark` column (or set `ARK_BASE_URL`) | `https://library.uni.edu` |
 | `--allowed-host` | Host a `url` may point to; repeat for several (or set `ALLOWED_TARGET_HOSTS`, comma-separated) | `uni.access.preservica.com`, `digital.library.uni.edu` |
 | `--resolver` | Resolver base URL for the links in `output.csv` | `https://n2t.net` |
-| `--github-repo` | Repository to pull from and push to (or set `RESOLVER_REPO`) | `rodlibrary/Resolver` |
+| `--github-repo` | Repository to pull from and push to (or set `RESOLVER_REPO`) | `rodlibrary/Resolver` (GitHub redirects this old name to `rodlibrary/ARK_Resolver`) |
 | `--github-branch` | Its branch (or set `RESOLVER_BRANCH`) | `main` |
 | `--github-path`, `--github-manifest-path` | Where the master list and `resolve.csv` live in the repository | Same file names, at the top level |
 | `--github-token-env` | Environment variable holding the token | `GITHUB_TOKEN` |
@@ -186,8 +186,8 @@ It needs these, in this repository's **Settings > Secrets and variables > Action
 |---|---|---|
 | `PRESERVICA_USERNAME`, `PRESERVICA_PASSWORD` | Secret | The Preservica service account (needs Read Metadata on the assets' security tags) |
 | `PRESERVICA_TENANT`, `PRESERVICA_SERVER` | Secret (optional) | Only if not `UNIOWA` and `us.preservica.com` |
-| `RESOLVER_TOKEN` | Secret | A token that can write to rodlibrary/Resolver (see [Setup](#setup-one-time)). The workflow's own token can only read this repository, so it can't push to another one. |
-| `RESOLVER_REPO`, `RESOLVER_BRANCH` | Variable (optional) | Another repository or branch than `rodlibrary/Resolver` and `main` |
+| `RESOLVER_TOKEN` | Secret | A token that can write to rodlibrary/ARK_Resolver (see [Setup](#setup-one-time)). The workflow's own token can only read this repository, so it can't push to another one. |
+| `RESOLVER_REPO`, `RESOLVER_BRANCH` | Variable (optional) | Another repository or branch than the default (`rodlibrary/Resolver`, which redirects to `rodlibrary/ARK_Resolver`) and `main` |
 | `PRESERVICA_PORTAL_URL` | Variable (optional) | Send matched ARKs somewhere other than the portal page |
 | `DRY_RUN` | Variable (optional) | `true` makes the scheduled runs report-only |
 
@@ -198,7 +198,7 @@ GitHub turns off scheduled workflows in a repository with no activity for 60 day
 ```bash
 python3 check_resolve.py                                          # resolve.csv in this folder
 python3 check_resolve.py --master-list ark_master_list.csv        # also list ARKs still waiting
-python3 check_resolve.py --from-github                            # the copy in rodlibrary/Resolver
+python3 check_resolve.py --from-github                            # the copy in rodlibrary/ARK_Resolver
 ```
 
 It checks every row by the [rules](#resolvecsv), names the line and the problem, and exits with status 1 if there are any. It's the counterpart of `scripts/build_map.py --check` in [rodlibrary/Redirects](https://github.com/rodlibrary/Redirects). `--from-github` needs `GITHUB_TOKEN` set.
@@ -208,17 +208,17 @@ It checks every row by the [rules](#resolvecsv), names the line and the problem,
 1. **GitHub token.** Signed in to GitHub, go to **Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token**:
    - **Resource owner:** `rodlibrary`;
    - **Expiration:** as long as the organization allows (put a reminder in your calendar to renew it);
-   - **Repository access:** *Only select repositories* > `rodlibrary/Resolver`;
+   - **Repository access:** *Only select repositories* > `rodlibrary/ARK_Resolver`;
    - **Permissions > Repository permissions > Contents:** *Read and write* (Metadata: Read-only is added automatically).
 
    Copy the token. If the organization requires approval for fine-grained tokens, an owner approves it under the organization's **Settings > Personal access tokens > Pending requests**. If `main` in the resolver gets a branch protection rule or ruleset that requires pull requests, the token's account must be allowed to bypass it, since the scripts push directly.
 2. **On your computer:** set the token before running the scripts: `export GITHUB_TOKEN=...` on a Mac, or `$env:GITHUB_TOKEN = "..."` in PowerShell. Never put the token in a file in this repository. Then run `python3 check_github.py` (see [Test the GitHub connection](#test-the-github-connection)).
 3. **In this repository:** add the token as the Actions secret `RESOLVER_TOKEN`, along with the Preservica secrets (see [Weekly on GitHub Actions](#weekly-on-github-actions)). Run the workflow once by hand with **dry_run** ticked to check it.
-4. **Apache:** the server that resolves ARKs reads `resolve.csv` from [rodlibrary/Resolver](https://github.com/rodlibrary/Resolver). Because the repository is public, it needs no token to read. If it cloned the GitLab repository, change its remote: `git remote set-url origin https://github.com/rodlibrary/Resolver.git`.
+4. **Apache:** the server that resolves ARKs reads `resolve.csv` from [rodlibrary/ARK_Resolver](https://github.com/rodlibrary/ARK_Resolver). Because the repository is public, it needs no token to read. If it cloned the GitLab repository, change its remote: `git remote set-url origin https://github.com/rodlibrary/ARK_Resolver.git`.
 
 ## Moving from GitLab
 
-Done once, in November 2026. The resolver moved from `git.uni.edu/rod-library/resolver` to [rodlibrary/Resolver](https://github.com/rodlibrary/Resolver), with its history. The ScholarWorks redirects moved separately, to [rodlibrary/Redirects](https://github.com/rodlibrary/Redirects). What's left to do on the GitLab side:
+Done once, in November 2026. The resolver moved from `git.uni.edu/rod-library/resolver` to [rodlibrary/ARK_Resolver](https://github.com/rodlibrary/ARK_Resolver), with its history. The ScholarWorks redirects moved separately, to [rodlibrary/Redirects](https://github.com/rodlibrary/Redirects). What's left to do on the GitLab side:
 
 1. **Stop the GitLab job:** in the GitLab project, **Build > Pipeline schedules**, deactivate or delete *Match ARKs in Preservica*. It now fails with *The ARK resolver moved from GitLab to GitHub*.
 2. **Archive the GitLab project** (**Settings > General > Advanced > Archive project**) so no one pushes to it by mistake. Revoke its project access token, and delete the `GITLAB_TOKEN` secret from this repository.
@@ -240,7 +240,7 @@ It checks each step and stops at the first problem, saying what to change:
 
 1. GitHub can be reached from this computer;
 2. the token is accepted;
-3. the token can see `rodlibrary/Resolver`;
+3. the token can see `rodlibrary/ARK_Resolver`;
 4. the `main` branch exists (and whether it's protected);
 5. `resolve.csv` and `ark_master_list.csv` can be read (their names are right, and `resolve.csv` has the header `ark,p_path`);
 6. a real push works. It creates a temporary branch, pushes a small test file to it exactly as the scripts push `resolve.csv`, and deletes the branch again. `main` is never written to.
@@ -251,9 +251,9 @@ It checks each step and stops at the first problem, saying what to change:
 
 - **`The ARK resolver moved from GitLab to GitHub`:** an old command or the old GitLab pipeline used `--push-to-gitlab` or `--from-gitlab`. Use `--push-to-github` or `--from-github`, with `GITHUB_TOKEN` set.
 - **`Couldn't pull ... from GitHub, so nothing was minted`:** the token is missing, wrong or expired, or can't see the repository. Run `check_github.py`.
-- **`resolve.csv has N problem(s), so nothing was minted`** or **`wasn't pushed`:** a row in rodlibrary/Resolver's `resolve.csv` breaks the [rules](#resolvecsv), usually from a hand edit. The message names the line; `check_resolve.py --from-github` lists them all. Fix the row in GitHub and run again.
+- **`resolve.csv has N problem(s), so nothing was minted`** or **`wasn't pushed`:** a row in rodlibrary/ARK_Resolver's `resolve.csv` breaks the [rules](#resolvecsv), usually from a hand edit. The message names the line; `check_resolve.py --from-github` lists them all. Fix the row in GitHub and run again.
 - **`url: p_path ...`** in `output.csv`: the `url` for that row isn't a full `https://` address on an allowed host, or has a raw `|`. Nothing was minted for that row; fix it and run that row again.
-- **`push failed (403)` or `(404)`:** the token can read the public repository but not write to it. Give it **Contents: Read and write** on rodlibrary/Resolver (see [Setup](#setup-one-time)). If the message mentions a rule or protected branch, a branch rule is blocking direct pushes to `main`.
+- **`push failed (403)` or `(404)`:** the token can read the public repository but not write to it. Give it **Contents: Read and write** on rodlibrary/ARK_Resolver (see [Setup](#setup-one-time)). If the message mentions a rule or protected branch, a branch rule is blocking direct pushes to `main`.
 - **`push failed (409)`:** someone changed the file while the script was running. Run it again; it pulls the newer copy first.
 - **`ARK not in the master list`** in the report: the ARK in the MODS has a typo, or was minted somewhere else. Compare it with `ark_master_list.csv`.
 - **`resolve.csv already sends it to ...`:** the ARK points somewhere other than this asset's page. Check both; run with `--overwrite` if the asset's page is right.
