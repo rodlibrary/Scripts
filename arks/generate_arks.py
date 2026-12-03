@@ -120,7 +120,7 @@ PULLING FROM AND PUSHING TO GITHUB
     match_preservica.py). Use --no-pull to skip this.
 
     --github-repo names the repository as owner/name (default:
-    rodlibrary/Resolver, i.e. https://github.com/rodlibrary/Resolver).
+    rodlibrary/ARK_Resolver, i.e. https://github.com/rodlibrary/ARK_Resolver).
 
     Requires a GitHub token that can write to that repository (a
     fine-grained personal access token with Contents: Read and write),
@@ -202,7 +202,7 @@ DEFAULT_PORTAL_URL = "https://uni.access.preservica.com/portal/en-US/asset/sdb%3
 
 # GitHub repository that receives resolve.csv and the master list.
 DEFAULT_GITHUB_API_URL = "https://api.github.com"
-DEFAULT_GITHUB_REPO = "rodlibrary/Resolver"
+DEFAULT_GITHUB_REPO = "rodlibrary/ARK_Resolver"
 DEFAULT_GITHUB_BRANCH = "main"
 DEFAULT_GITHUB_TOKEN_ENV = "GITHUB_TOKEN"
 REQUIRED_FIELDS = ("identifier", "title")
@@ -855,7 +855,7 @@ def push_file_to_github(
 ) -> str:
     """
     Create or update `dest_path` in the GitHub repository `repo` (owner/name,
-    e.g. "rodlibrary/Resolver") on `branch` with the current contents of
+    e.g. "rodlibrary/ARK_Resolver") on `branch` with the current contents of
     `file_path`, via the GitHub repository contents API (stdlib only).
 
     GitHub needs the current blob SHA to update an existing file, so this

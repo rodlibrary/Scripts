@@ -46,7 +46,7 @@ USAGE
     python3 match_preservica.py --from-github --push-to-github   # GitHub's copy, then push it back
 
 The copies of record of resolve.csv and the master list are in the GitHub
-repository rodlibrary/Resolver (--github-repo). The token needs Contents: Read
+repository rodlibrary/ARK_Resolver (--github-repo). The token needs Contents: Read
 and write on it.
 
 Writes match_report.csv (one row per asset with ARK fields, and the outcome).

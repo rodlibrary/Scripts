@@ -1,6 +1,6 @@
 # Weekly (and by hand). Adds each minted ARK found in Preservica's MODS
 # (Archival Resource Key and Location (URL)) to the resolver's resolve.csv
-# (github.com/rodlibrary/Resolver; columns ark,p_path, as redirects.csv in
+# (github.com/rodlibrary/ARK_Resolver; columns ark,p_path, as redirects.csv in
 # rodlibrary/Redirects), pointing at the asset's portal page, and pushes
 # resolve.csv back when it changed and passes check_resolve.py's checks.
 # Setup steps are in arks/README.md.
@@ -25,7 +25,7 @@ on:
         default: false
 
 # This workflow's own token only reads this repository. Writing to
-# rodlibrary/Resolver uses the RESOLVER_TOKEN secret.
+# rodlibrary/ARK_Resolver uses the RESOLVER_TOKEN secret.
 permissions:
   contents: read
 
@@ -43,7 +43,7 @@ jobs:
       PRESERVICA_TENANT: ${{ secrets.PRESERVICA_TENANT }}
       PRESERVICA_SERVER: ${{ secrets.PRESERVICA_SERVER }}
       GITHUB_TOKEN: ${{ secrets.RESOLVER_TOKEN }}
-      RESOLVER_REPO: ${{ vars.RESOLVER_REPO || 'rodlibrary/Resolver' }}
+      RESOLVER_REPO: ${{ vars.RESOLVER_REPO || 'rodlibrary/ARK_Resolver' }}
       RESOLVER_BRANCH: ${{ vars.RESOLVER_BRANCH || 'main' }}
       PRESERVICA_PORTAL_URL: ${{ vars.PRESERVICA_PORTAL_URL }}
       DRY_RUN: ${{ (inputs.dry_run || vars.DRY_RUN == 'true') && '--dry-run' || '' }}

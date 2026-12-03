@@ -11,7 +11,7 @@ __pycache__/
 rclone.conf
 key.json
 
-# ARK working files: the copies of record live in the resolver repository (github.com/rodlibrary/Resolver)
+# ARK working files: the copies of record live in the resolver repository (github.com/rodlibrary/ARK_Resolver)
 arks/resolve.csv
 arks/resolve_paths.csv
 arks/ark_master_list.csv

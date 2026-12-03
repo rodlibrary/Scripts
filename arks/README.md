@@ -125,7 +125,7 @@ In PowerShell, set the token with `$env:GITHUB_TOKEN = "github_pat_your_token_he
 | `--ark-base` | Address ARKs resolve at, for the `ark` column (or set `ARK_BASE_URL`) | `https://library.uni.edu` |
 | `--allowed-host` | Host a `url` may point to; repeat for several (or set `ALLOWED_TARGET_HOSTS`, comma-separated) | `uni.access.preservica.com`, `digital.library.uni.edu` |
 | `--resolver` | Resolver base URL for the links in `output.csv` | `https://n2t.net` |
-| `--github-repo` | Repository to pull from and push to (or set `RESOLVER_REPO`) | `rodlibrary/Resolver` (GitHub redirects this old name to `rodlibrary/ARK_Resolver`) |
+| `--github-repo` | Repository to pull from and push to (or set `RESOLVER_REPO`) | `rodlibrary/ARK_Resolver` |
 | `--github-branch` | Its branch (or set `RESOLVER_BRANCH`) | `main` |
 | `--github-path`, `--github-manifest-path` | Where the master list and `resolve.csv` live in the repository | Same file names, at the top level |
 | `--github-token-env` | Environment variable holding the token | `GITHUB_TOKEN` |
@@ -187,7 +187,7 @@ It needs these, in this repository's **Settings > Secrets and variables > Action
 | `PRESERVICA_USERNAME`, `PRESERVICA_PASSWORD` | Secret | The Preservica service account (needs Read Metadata on the assets' security tags) |
 | `PRESERVICA_TENANT`, `PRESERVICA_SERVER` | Secret (optional) | Only if not `UNIOWA` and `us.preservica.com` |
 | `RESOLVER_TOKEN` | Secret | A token that can write to rodlibrary/ARK_Resolver (see [Setup](#setup-one-time)). The workflow's own token can only read this repository, so it can't push to another one. |
-| `RESOLVER_REPO`, `RESOLVER_BRANCH` | Variable (optional) | Another repository or branch than the default (`rodlibrary/Resolver`, which redirects to `rodlibrary/ARK_Resolver`) and `main` |
+| `RESOLVER_REPO`, `RESOLVER_BRANCH` | Variable (optional) | Another repository or branch than `rodlibrary/ARK_Resolver` and `main` |
 | `PRESERVICA_PORTAL_URL` | Variable (optional) | Send matched ARKs somewhere other than the portal page |
 | `DRY_RUN` | Variable (optional) | `true` makes the scheduled runs report-only |
 
