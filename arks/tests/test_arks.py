@@ -26,7 +26,7 @@ import match_preservica as mp  # noqa: E402
 import check_github as cg  # noqa: E402
 
 GH_API = "https://api.github.com"
-GH = GH_API + "/repos/rodlibrary/Resolver/contents/"
+GH = GH_API + "/repos/rodlibrary/ARK_Resolver/contents/"
 PV = "https://us.preservica.com"
 NS = 'xmlns="http://preservica.com/EntityAPI/v9.4" xmlns:xip="http://preservica.com/XIP/v9.4"'
 
@@ -57,8 +57,8 @@ class FakeGitHub:
 
     def handle(self, req):
         url = req.full_url
-        if url == GH_API + "/repos/rodlibrary/Resolver":
-            return Resp(json.dumps({"full_name": "rodlibrary/Resolver"}))
+        if url == GH_API + "/repos/rodlibrary/ARK_Resolver":
+            return Resp(json.dumps({"full_name": "rodlibrary/ARK_Resolver"}))
         if not url.startswith(GH):
             return None
         assert req.get_header("Authorization") == "Bearer tok"
@@ -81,7 +81,7 @@ class FakeGitHub:
             assert "sha" not in body
         self.files[path] = base64.b64decode(body["content"]).decode()
         self.pushes.append((method, path, body["message"]))
-        return Resp(json.dumps({"content": {"html_url": f"https://github.com/rodlibrary/Resolver/blob/main/{path}"}}), 201)
+        return Resp(json.dumps({"content": {"html_url": f"https://github.com/rodlibrary/ARK_Resolver/blob/main/{path}"}}), 201)
 
 
 def mods(blade, url, src="17.01_x"):
@@ -199,7 +199,7 @@ class GenerateArksTest(Base):
         github = FakeGitHub({
             "ark_master_list.csv": "timestamp,ark,ark_blade,naan,shoulder,identifier,title,source_file,row\r\n"
                                    "2026-10-01T10:00:00,ark:/32498/s3remote01,remote01,32498,s3,r1,Remote,old.csv,2",
-            # no line break at the end, as in rodlibrary/Resolver
+            # no line break at the end, as in rodlibrary/ARK_Resolver
             "resolve.csv": f"ark,p_path\r\n{ARK}s3remote01,{PORTAL}{uid(9)}",
         })
         # A local resolve.csv that is out of date, plus a row GitHub lacks.
@@ -325,7 +325,7 @@ class CheckResolveTest(Base):
         with fake_net(github):
             code, out = self.main(cr, "--from-github")
         self.assertEqual(code, 0, out)
-        self.assertIn("rodlibrary/Resolver/resolve.csv: 1 ARK(s)", out)
+        self.assertIn("rodlibrary/ARK_Resolver/resolve.csv: 1 ARK(s)", out)
 
 
 class MatchTest(Base):
@@ -454,9 +454,9 @@ class FakeGitHubServer:
             return Resp("Keep it logically awesome.")
         if req.get_header("Authorization") != f"Bearer {self.token}":
             raise http_error(url, 401, b'{"message": "Bad credentials"}')
-        repo = "/repos/rodlibrary/Resolver"
+        repo = "/repos/rodlibrary/ARK_Resolver"
         if path == repo:
-            return Resp(json.dumps({"full_name": "rodlibrary/Resolver", "default_branch": "main",
+            return Resp(json.dumps({"full_name": "rodlibrary/ARK_Resolver", "default_branch": "main",
                                     "visibility": "public"}))
         if path.startswith(repo + "/branches/"):
             name = path[len(repo + "/branches/"):]
@@ -497,7 +497,7 @@ class CheckGitHubTest(Base):
         server = FakeGitHubServer()
         code, out = self.run_check(server)
         self.assertEqual(code, 0, out)
-        self.assertIn("the token can see rodlibrary/Resolver (public, default branch main)", out)
+        self.assertIn("the token can see rodlibrary/ARK_Resolver (public, default branch main)", out)
         self.assertIn("resolve.csv can be read (1 row(s))", out)
         self.assertIn("All checks passed", out)
         self.assertEqual(len(server.writes), 1)
@@ -561,7 +561,7 @@ class GitLabOptionsTest(Base):
         write("arks.csv", ["identifier", "title"], [["n1", "One"]])
         with mock.patch("urllib.request.urlopen", side_effect=handle), self.assertRaises(SystemExit) as e:
             self.main(ga, "out", "--push-to-github")
-        self.assertIn("rodlibrary/Resolver not found", str(e.exception))
+        self.assertIn("rodlibrary/ARK_Resolver not found", str(e.exception))
         self.assertIn("nothing was minted", str(e.exception))
 
 

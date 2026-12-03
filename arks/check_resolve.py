@@ -22,7 +22,7 @@ push, and won't push a resolve.csv that fails them.
     python3 check_resolve.py                    # resolve.csv in this folder
     python3 check_resolve.py other.csv
     export GITHUB_TOKEN=github_pat_...
-    python3 check_resolve.py --from-github      # the copy in rodlibrary/Resolver
+    python3 check_resolve.py --from-github      # the copy in rodlibrary/ARK_Resolver
 
 With --master-list it also lists minted ARKs that aren't in resolve.csv yet
 (those wait for match_preservica.py) and ARKs in resolve.csv that were never

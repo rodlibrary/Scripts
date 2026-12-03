@@ -14,7 +14,7 @@ It checks, in order, and stops at the first problem with an explanation:
 
   1. GitHub's API can be reached from this computer;
   2. the token is set and accepted;
-  3. the token can see the repository (default rodlibrary/Resolver);
+  3. the token can see the repository (default rodlibrary/ARK_Resolver);
   4. the branch (default main) exists;
   5. resolve.csv and ark_master_list.csv can be read from it (and resolve.csv
      has the header ark,p_path);
