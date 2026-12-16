@@ -5,7 +5,7 @@ Make scanned images and PDFs searchable.
 | File | What it does | Runs on |
 |---|---|---|
 | [`ocr_jp2.py`](ocr_jp2.py) | OCRs JPEG 2000 (`.jp2`) images into `.txt`, ALTO `.xml` and searchable `.pdf` | Local (Tesseract) |
-| [`batch_ocr.py`](batch_ocr.py) | OCRs a folder of images (or PDFs/TIFFs) into `.txt`, `.pdf`, hOCR and ALTO XML | Local (Tesseract) |
+| [`batch_ocr.py`](batch_ocr.py) | OCRs a folder of images (including multi-page TIFFs) into `.txt`, `.pdf`, hOCR and ALTO XML | Local (Tesseract) |
 | [`ocr_pdfs.py`](ocr_pdfs.py) | Adds a text layer to every PDF in a folder with OCRmyPDF | Local |
 | [`gemini_ocr_pdf.py`](gemini_ocr_pdf.py) | Adds a text layer to PDFs using Google Gemini instead of Tesseract | Local (needs a Gemini API key) |
 | [`generate_searchable_pdf.py`](generate_searchable_pdf.py) | Combines images and matching `.txt` files into one searchable PDF | Local |
@@ -18,9 +18,13 @@ Make scanned images and PDFs searchable.
 
 Most of these scripts need the Tesseract program, not just the Python package.
 
-1. Install Tesseract with the [UB Mannheim installer](https://github.com/UB-Mannheim/tesseract/wiki).
-2. Add it to your PATH: **Start > Edit environment variables > Path > Edit > New**, enter `C:\Program Files\Tesseract-OCR\`, then OK.
+1. Install Tesseract with the [UB Mannheim installer](https://github.com/UB-Mannheim/tesseract/wiki). It is 64-bit only (32-bit installers stopped with 5.3.1). Install into the suggested folder or a new, empty one, because the uninstaller removes the whole install folder.
+2. Add it to your PATH yourself, since recent installers no longer offer to: **Start > Edit environment variables > Path > Edit > New**, enter `C:\Program Files\Tesseract-OCR\`, then OK.
 3. Close and reopen Terminal, then check with `tesseract --version`.
+
+**Versions.** These scripts are written for Tesseract 5.x. As of December 2026 the newest release is [5.5.4](https://github.com/tesseract-ocr/tesseract/releases) (28 October 2026), which fixes 17 security advisories, so use it if your installer or package manager offers it. The UB Mannheim Windows installer was still at 5.5.3 when this was last checked, and Linux packages often lag further behind. The scripts were tested with 5.3.4. `batch_ocr.py` prints the version it finds.
+
+**PDFs.** Tesseract itself cannot read PDF files (it fails with "Pdf reading is not supported"). That is why PDFs go through `ocr_pdfs.py` (OCRmyPDF) rather than `batch_ocr.py`.
 
 ---
 
@@ -50,7 +54,7 @@ python ocr_jp2.py "\path\to\files" --output-dir "\path\to\ocr_output" --lang eng
 
 ## batch_ocr.py
 
-Runs Tesseract over a folder of images and writes four formats for each file, each in its own subfolder: `txt/`, `pdf/`, `hocr/`, `alto/`. Multi-page TIFFs and PDFs are supported.
+Runs Tesseract over a folder of images and writes four formats for each file, each in its own subfolder: `txt/`, `pdf/`, `hocr/`, `alto/`. All four come from a single OCR pass per file. Multi-page TIFFs are supported (all pages go into one set of outputs). PDFs are not; use `ocr_pdfs.py` for those. With `--recursive`, the input folder structure is mirrored inside each output subfolder, so same-named files in different folders don't overwrite each other. A file Tesseract can't read is reported as failed and leaves no empty outputs.
 
 **Install:** Tesseract only (see above); no Python packages needed.
 
@@ -164,7 +168,7 @@ It activates your environment at `/data/<catID>/pve` automatically.
 
 ## HPC: tesseract.script
 
-Runs Tesseract on every `.png .jpg .jpeg .tif .tiff` in an `images` folder, several at a time, writing `.txt`, `.pdf`, `.hocr` and ALTO `.xml` for each.
+Runs Tesseract on every `.png .jpg .jpeg .tif .tiff` in an `images` folder, several at a time, writing `.txt`, `.pdf`, `.hocr` and ALTO `.xml` for each (one OCR pass per image). Everything goes into a single flat `outputs` folder, so give images unique file names.
 
 1. Upload `tesseract.script` to your HPC directory.
 2. Create an `images` folder next to it and upload your images.

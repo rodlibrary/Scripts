@@ -10,7 +10,10 @@ input file, four output formats:
     - .xml        (ALTO XML)
 
 Requirements:
-    - Tesseract OCR must be installed and on PATH (https://github.com/tesseract-ocr/tesseract)
+    - Tesseract OCR 5.x must be installed and on PATH
+      (https://github.com/tesseract-ocr/tesseract). The latest release is
+      5.5.4; it contains security fixes, so use it where your package
+      manager or installer offers it.
       e.g. on Debian/Ubuntu: sudo apt-get install tesseract-ocr
     - Optional: additional language packs, e.g. tesseract-ocr-fra
 
@@ -21,23 +24,35 @@ Usage:
 
 Notes:
     - Input files are matched by extension (see DEFAULT_EXTENSIONS below).
-    - Multi-page TIFFs and PDFs are supported directly by Tesseract.
+    - Multi-page TIFFs are supported directly by Tesseract; all pages end up
+      in one set of output files.
+    - PDFs are NOT supported as input: Tesseract cannot read them
+      ("Pdf reading is not supported"). Use ocr_pdfs.py for PDFs.
     - Each output format is written into its own subfolder under the
-      output directory: txt/, pdf/, hocr/, alto/
+      output directory: txt/, pdf/, hocr/, alto/. With --recursive, the
+      input folder structure is mirrored inside each of those subfolders so
+      same-named files in different folders don't overwrite each other.
 """
 
 import argparse
 import concurrent.futures
 import logging
+import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
+# Image types Tesseract reads through Leptonica. PDF is deliberately absent.
 DEFAULT_EXTENSIONS = {
     ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".pnm", ".pgm",
-    ".ppm", ".webp", ".pdf",
+    ".ppm", ".webp",
 }
+
+# Newest Tesseract release this script was last checked against.
+LATEST_KNOWN_VERSION = (5, 5, 4)
 
 # Maps a human-friendly name to (tesseract configname, output file suffix, subfolder)
 OUTPUT_FORMATS = {
@@ -55,16 +70,48 @@ logging.basicConfig(
 log = logging.getLogger("batch_ocr")
 
 
+def get_tesseract_version():
+    """Return the installed Tesseract version as a tuple, e.g. (5, 5, 4), or None."""
+    try:
+        proc = subprocess.run(
+            ["tesseract", "--version"], capture_output=True, text=True, check=False
+        )
+    except OSError:
+        return None
+    # First line looks like "tesseract 5.3.4" or, on Windows, "tesseract v5.5.0.20241111"
+    match = re.search(r"tesseract\s+v?(\d+)\.(\d+)\.(\d+)", proc.stdout + proc.stderr)
+    return tuple(int(n) for n in match.groups()) if match else None
+
+
 def check_tesseract_available():
-    """Verify tesseract is installed and reachable on PATH."""
+    """Verify tesseract is installed and reachable on PATH, and log its version."""
     if shutil.which("tesseract") is None:
         log.error(
             "Tesseract executable not found on PATH. Install it first, e.g.\n"
             "  Ubuntu/Debian: sudo apt-get install tesseract-ocr\n"
             "  macOS (Homebrew): brew install tesseract\n"
-            "  Windows: https://github.com/UB-Mannheim/tesseract/wiki"
+            "  Windows (64-bit): https://github.com/UB-Mannheim/tesseract/wiki"
         )
         sys.exit(1)
+
+    version = get_tesseract_version()
+    if version is None:
+        log.warning("Could not determine the Tesseract version; continuing anyway.")
+    elif version < (5, 0, 0):
+        log.warning(
+            "Tesseract %s is older than 5.0. ALTO output needs 4.1 or later, "
+            "and this script is written for 5.x; consider upgrading.",
+            ".".join(map(str, version)),
+        )
+    elif version < LATEST_KNOWN_VERSION:
+        log.info(
+            "Using Tesseract %s (newest known release is %s, which includes "
+            "security fixes).",
+            ".".join(map(str, version)),
+            ".".join(map(str, LATEST_KNOWN_VERSION)),
+        )
+    else:
+        log.info("Using Tesseract %s.", ".".join(map(str, version)))
 
 
 def discover_input_files(input_dir: Path, extensions: set, recursive: bool):
@@ -85,6 +132,7 @@ def ensure_output_dirs(output_dir: Path):
 
 def run_tesseract(
     input_file: Path,
+    input_dir: Path,
     output_dir: Path,
     lang: str,
     dpi: int,
@@ -93,48 +141,60 @@ def run_tesseract(
     extra_config: list,
 ):
     """
-    Run a single tesseract invocation that produces all four output
-    formats at once (tesseract supports multiple output config names
-    in a single call).
+    Run ONE tesseract invocation that writes all four output formats.
 
-    Tesseract's base output naming pattern is:
+    Tesseract's command line is:
         tesseract <input> <outputbase> [options] [configfiles...]
-    This produces <outputbase>.<ext> for each configfile requested
-    (txt -> .txt, pdf -> .pdf, hocr -> .hocr, alto -> .xml).
+    Listing several configfiles (txt pdf hocr alto) makes it write
+    <outputbase>.txt, .pdf, .hocr and .xml (ALTO) from a single OCR pass.
 
-    Because each format has its own subdirectory, we invoke tesseract
-    once per format so files land directly in the right place. This is
-    slightly more repeated OCR work but keeps things simple, avoids
-    filename collisions, and lets one format's failure not block others.
+    The files are written to a scratch folder first and then moved into
+    <output_dir>/<format>/<same relative folder as the input>/, so formats
+    stay in their own subfolders and same-named inputs in different
+    folders can't overwrite each other.
     """
     stem = input_file.stem
-    results = {}
+    rel_parent = input_file.relative_to(input_dir).parent
+    results = {name: False for name in OUTPUT_FORMATS}
 
-    for name, fmt in OUTPUT_FORMATS.items():
-        out_subdir = output_dir / fmt["subdir"]
-        out_base = out_subdir / stem  # tesseract appends the correct extension
+    # Scratch folder lives inside output_dir so os.replace() stays on one
+    # filesystem; it is removed automatically, even on failure.
+    with tempfile.TemporaryDirectory(dir=output_dir, prefix=".tmp_") as tmp:
+        scratch = Path(tmp)
+        out_base = scratch / stem  # tesseract appends each format's extension
 
         cmd = ["tesseract", str(input_file), str(out_base)]
         cmd += ["-l", lang, "--dpi", str(dpi), "--oem", str(oem), "--psm", str(psm)]
         cmd += extra_config
-        cmd += [fmt["config"]]
+        cmd += [fmt["config"] for fmt in OUTPUT_FORMATS.values()]
 
         try:
-            proc = subprocess.run(
-                cmd, capture_output=True, text=True, check=False
-            )
-            expected_output = out_base.with_suffix(fmt["suffix"])
-            if proc.returncode != 0 or not expected_output.exists():
-                log.error(
-                    "  [%s] FAILED for %s: %s",
-                    name, input_file.name, proc.stderr.strip() or "unknown error"
-                )
-                results[name] = False
-            else:
-                results[name] = True
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         except FileNotFoundError:
             log.error("Tesseract executable disappeared mid-run.")
-            results[name] = False
+            return input_file, results
+
+        # Tesseract can print "Error during processing." (e.g. for an
+        # unreadable image) yet still exit 0 and leave empty output files,
+        # so the exit code alone is not enough to detect failure.
+        if proc.returncode != 0 or "Error during processing" in proc.stderr:
+            log.error(
+                "  FAILED for %s: %s",
+                input_file.name, proc.stderr.strip() or "unknown error"
+            )
+            return input_file, results  # scratch folder (and any empty files) discarded
+
+        for name, fmt in OUTPUT_FORMATS.items():
+            # Append the suffix rather than using Path.with_suffix(), which
+            # would clobber part of names like "scan.001".
+            produced = scratch / (stem + fmt["suffix"])
+            if not produced.exists():
+                log.error("  [%s] no output produced for %s", name, input_file.name)
+                continue
+            dest_dir = output_dir / fmt["subdir"] / rel_parent
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            os.replace(produced, dest_dir / (stem + fmt["suffix"]))
+            results[name] = True
 
     return input_file, results
 
@@ -159,7 +219,8 @@ def main():
                          help="Page Segmentation Mode (0-13). Default: 3 (fully automatic).")
     parser.add_argument("--extensions", nargs="*", default=None,
                          help="Override list of file extensions to process, "
-                              "e.g. --extensions .png .tif .pdf")
+                              "e.g. --extensions .png .tif (PDFs are not supported; "
+                              "use ocr_pdfs.py)")
     parser.add_argument("--recursive", action="store_true",
                          help="Recurse into subdirectories of the input directory.")
     parser.add_argument("--workers", type=int, default=1,
@@ -198,7 +259,7 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as executor:
             futures = {
                 executor.submit(
-                    run_tesseract, f, output_dir, args.lang, args.dpi,
+                    run_tesseract, f, input_dir, output_dir, args.lang, args.dpi,
                     args.oem, args.psm, args.config
                 ): f
                 for f in files
@@ -215,7 +276,7 @@ def main():
         for f in files:
             log.info("Processing: %s", f.name)
             _, results = run_tesseract(
-                f, output_dir, args.lang, args.dpi, args.oem, args.psm, args.config
+                f, input_dir, output_dir, args.lang, args.dpi, args.oem, args.psm, args.config
             )
             _tally(f, results, summary)
 

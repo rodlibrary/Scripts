@@ -24,10 +24,8 @@ find "$INPUT_DIR" -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg"
     outdir="$2"
     base=$(basename "$img")
     base="${base%.*}"
-    tesseract "$img" "$outdir/$base"
-    tesseract "$img" "$outdir/$base" pdf
-    tesseract "$img" "$outdir/$base" hocr
-    tesseract "$img" "$outdir/$base" alto
+    # One OCR pass writes all four formats: .txt, .pdf, .hocr and ALTO .xml
+    tesseract "$img" "$outdir/$base" txt pdf hocr alto
 ' _ {} "$OUTPUT_DIR"
 
 # Remove empty output/error files
