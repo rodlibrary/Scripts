@@ -101,7 +101,7 @@ def analyze_columns(doc, analyzer, settings: StructuredSettings, language="en",
     return findings
 
 
-def operators_for(entity_types, operator: str):
+def operators_for(entity_types, operator: str, salt: str = None):
     """Operator config per entity type. Through StructuredEngine, Presidio's 'replace'
     doesn't know the entity type, so the <TYPE> label is passed explicitly."""
     ops = {}
@@ -114,13 +114,13 @@ def operators_for(entity_types, operator: str):
             ops[et] = OperatorConfig("mask", {"masking_char": "*", "chars_to_mask": 10_000,
                                               "from_end": False})
         elif operator == "hash":
-            ops[et] = OperatorConfig("hash", {"hash_type": "sha256"})
+            ops[et] = OperatorConfig("hash", {"hash_type": "sha256", "salt": salt})
         else:
             raise ValueError(operator)
     return ops
 
 
-def anonymize_columns(doc, approved, operator: str) -> dict:
+def anonymize_columns(doc, approved, operator: str, salt: str = None) -> dict:
     """approved: list of (table, col, entity_type). Returns {cell_key: new_value}."""
     overrides = {}
     engine = StructuredEngine(PandasDataProcessor())
@@ -131,7 +131,7 @@ def anonymize_columns(doc, approved, operator: str) -> dict:
         df, rows = _frame(doc, t, list(cols))
         original = df.copy()
         analysis = StructuredAnalysis(entity_mapping={f"c{c}": et for c, et in cols.items()})
-        out = engine.anonymize(df, analysis, operators=operators_for(cols.values(), operator))
+        out = engine.anonymize(df, analysis, operators=operators_for(cols.values(), operator, salt))
         sheet = doc.tables[t].name
         for c in cols:
             for i, r in enumerate(rows):

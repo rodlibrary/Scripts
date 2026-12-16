@@ -137,7 +137,7 @@ sbatch slurm/analyze.script
 | `sbatch slurm/analyze.script` | everything in `$DATA/docs` |
 | `sbatch slurm/analyze.script input=letters` | only `$DATA/docs/letters` |
 | `sbatch slurm/analyze.script input=/full/path` | any folder or single file |
-| `sbatch slurm/analyze.script --ocr always --exclude-entities UK_NHS AU_TFN` | any [`analyze.py` option](README.md#1-analyze) after the script name |
+| `sbatch slurm/analyze.script --ocr always --exclude-entities UK_NHS` | any [`analyze.py` option](README.md#1-analyze) after the script name |
 | `sbatch --mail-type=END,FAIL --mail-user=you@uni.edu slurm/analyze.script` | email when it finishes |
 
 Watch it with `squeue -u $USER`; the log is `$DATA/logs/analyze_<job_id>.log`, and its last
@@ -212,6 +212,10 @@ sbatch --array=0-11 slurm/anonymize.script /data/$USER/presidio_review/review/12
 
 [`anonymize.py` options](README.md#3-anonymize) go after the CSV or folder, e.g.
 `sbatch slurm/anonymize.script <review.csv> --operator mask --pdf-dpi 300`.
+
+With `--operator hash`, the job keeps the salt in `hash_salt.txt` in the review folder
+(created on first use), so a value gets the same hash in every array task and every re-run of
+that analysis. Leave it there, and never release it with the redacted files.
 
 Redacted copies and `audit_log.csv` go to `$DATA/redacted/<job_id>/` (array jobs:
 `$DATA/redacted/<job_id>/<subfolder>/`). The log lists any files that were **not** written

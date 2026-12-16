@@ -15,7 +15,7 @@
 #   sbatch slurm/analyze.script                              everything in $DATA/docs
 #   sbatch slurm/analyze.script input=letters                only $DATA/docs/letters
 #   sbatch slurm/analyze.script input=/full/path/to/folder   any folder (or one file)
-#   sbatch slurm/analyze.script --ocr always --exclude-entities UK_NHS AU_TFN
+#   sbatch slurm/analyze.script --ocr always --exclude-entities UK_NHS
 #                                                            any analyze.py options
 #
 # Large collections, one job-array task per subfolder of the input folder:

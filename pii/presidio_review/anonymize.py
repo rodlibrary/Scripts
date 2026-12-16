@@ -22,6 +22,8 @@ file changed since analysis (offsets would no longer line up).
 import argparse
 import csv
 import hashlib
+import os
+import secrets
 import json
 import sys
 from collections import defaultdict
@@ -47,7 +49,24 @@ def parse_action(raw: str):
     return None
 
 
-def build_operators(name: str):
+def load_or_create_salt(path: Path) -> str:
+    """The hash salt kept in `path`, created (readable only by you) with a new random
+    salt if the file doesn't exist. Safe when several job-array tasks start at once."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        salt = path.read_text(encoding="utf-8").strip()
+        if len(salt.encode()) < 16:
+            sys.exit(f"{path}: the hash salt must be at least 16 characters.")
+        return salt
+    salt = secrets.token_hex(32)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(salt + "\n")
+    print(f"Created hash salt file {path}. Keep it private and out of released files.")
+    return salt
+
+
+def build_operators(name: str, salt: str = None):
     if name == "replace":   # <PERSON>, <EMAIL_ADDRESS>, ...
         return None         # Presidio's default
     if name == "redact":    # remove the text entirely
@@ -55,7 +74,9 @@ def build_operators(name: str):
     if name == "mask":
         return {"DEFAULT": OperatorConfig("mask", {"masking_char": "*", "chars_to_mask": 10_000, "from_end": False})}
     if name == "hash":
-        return {"DEFAULT": OperatorConfig("hash", {"hash_type": "sha256"})}
+        # Presidio 2.2.361+ salts every value randomly unless a salt is given, so the
+        # same name would hash differently each time; one salt keeps hashes consistent.
+        return {"DEFAULT": OperatorConfig("hash", {"hash_type": "sha256", "salt": salt})}
     raise ValueError(name)
 
 
@@ -79,6 +100,11 @@ def main():
     ap.add_argument("--output-dir", default="anonymized", help="Where to write anonymized files")
     ap.add_argument("--operator", default="replace", choices=["replace", "redact", "mask", "hash"],
                     help="How REDACT spans are rendered in text/Word/Excel output (PDFs always get black boxes)")
+    ap.add_argument("--hash-salt-file", default=None, metavar="PATH",
+                    help="With --operator hash: file holding the secret salt, so the same value "
+                         "gets the same hash across runs (e.g. job-array tasks). Created with a "
+                         "random salt if missing. Keep it private and out of released files. "
+                         "Default: a new random salt each run (hashes match within the run only).")
     ap.add_argument("--pdf-dpi", type=int, default=200, help="Resolution of flattened PDF pages")
     ap.add_argument("--no-text-layer", action="store_true",
                     help="Don't add a searchable OCR text layer to redacted PDFs (image-only output)")
@@ -86,6 +112,8 @@ def main():
                     help="Keep author/last-modified-by in .docx/.xlsx (stripped by default)")
     ap.add_argument("--audit", default=None, help="Optional audit CSV (default: <output-dir>/audit_log.csv)")
     args = ap.parse_args()
+    if args.hash_salt_file and args.operator != "hash":
+        ap.error("--hash-salt-file only applies with --operator hash")
 
     input_path = Path(args.input)
     base = input_path.parent if input_path.is_file() else input_path
@@ -117,7 +145,15 @@ def main():
 
     # ---- Process every file ---------------------------------------------
     anonymizer = AnonymizerEngine()
-    operators = build_operators(args.operator)
+    salt = None
+    if args.operator == "hash":
+        if args.hash_salt_file:
+            salt = load_or_create_salt(Path(args.hash_salt_file))
+        else:
+            salt = secrets.token_hex(32)
+            print("Hashing with a new random salt: the same value gets the same hash within "
+                  "this run, but not in other runs. Use --hash-salt-file to match across runs.")
+    operators = build_operators(args.operator, salt)
     audit, not_output = [], []
 
     def replacement(entity_type: str, span_text: str) -> str:
@@ -175,7 +211,7 @@ def main():
 
         edits = [(s, e, replacement(t, doc.text[s:e])) for s, e, t in merge_overlaps(spans)]
         # whole columns approved by reviewers are anonymized by Presidio Structured
-        overrides = anonymize_columns(doc, columns, args.operator) if columns else {}
+        overrides = anonymize_columns(doc, columns, args.operator, salt) if columns else {}
 
         dest = out_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
