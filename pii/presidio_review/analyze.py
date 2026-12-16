@@ -86,7 +86,7 @@ def main():
     ap.add_argument("--threshold", type=float, default=0.35, help="Minimum Presidio score to include")
     ap.add_argument("--entities", nargs="*", help="Limit to these entity types (default: all)")
     ap.add_argument("--exclude-entities", nargs="*", default=[],
-                    help="Entity types to ignore, e.g. UK_NHS AU_TFN for US-only data")
+                    help="Entity types to ignore, e.g. UK_NHS for US-only data")
     ap.add_argument("--keep-nested", action="store_true",
                     help="Keep findings that sit inside a higher-scoring one "
                          "(e.g. 'example.com' URL inside an email). Off by default.")
@@ -120,8 +120,19 @@ def main():
         indent=2), encoding="utf-8")
 
     analyzer = AnalyzerEngine()
+    supported = analyzer.get_supported_entities(args.language)
+    # Presidio 2.2.365+ warns about (and a future release will reject) entity
+    # types it has no recognizer for, so catch typos here with a clear message.
+    unknown = [e for e in (args.entities or []) if e not in supported]
+    if unknown:
+        ap.error(f"--entities: Presidio doesn't detect {', '.join(unknown)} for language "
+                 f"'{args.language}'. Supported: {', '.join(sorted(supported))}")
+    not_detected = [e for e in args.exclude_entities if e not in supported]
+    if not_detected:
+        print(f"Note: --exclude-entities {' '.join(not_detected)}: not detected by default "
+              "anyway, nothing to exclude.")
     if args.exclude_entities:
-        args.entities = [e for e in (args.entities or analyzer.get_supported_entities(args.language))
+        args.entities = [e for e in (args.entities or supported)
                          if e not in set(args.exclude_entities)]
     input_path = Path(args.input)
     rows, skipped, warnings = [], [], []

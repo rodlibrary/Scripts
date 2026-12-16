@@ -16,6 +16,8 @@
 #   sbatch slurm/anonymize.script /data/$USER/presidio_review/review/<job_id>/review.csv
 #   sbatch slurm/anonymize.script <review.csv> --operator mask --pdf-dpi 300
 #                                                     any anonymize.py options
+#   With --operator hash, the salt is kept in hash_salt.txt in the review folder
+#   (created on first use), so hashes match across array tasks and re-runs.
 #
 # For an analysis that ran as a job array, use the same --array range and pass the
 # folder instead of a CSV:
@@ -81,6 +83,20 @@ INPUT="$(cat "$INPUT_FILE")"
 [ -e "$INPUT" ] || { echo "ERROR: the analyzed input no longer exists: $INPUT" >&2; exit 1; }
 [ -f "$REVIEW_DIR/${NAME}_settings.json" ] || \
     echo "WARNING: ${NAME}_settings.json is missing; OCR settings fall back to defaults."
+
+# --operator hash: share one salt file per analysis (kept in the review folder,
+# which isn't released), so every array task and every re-run gives the same
+# value the same hash. Presidio 2.2.361+ otherwise salts each value randomly.
+HASH=0; PREV=""; HAS_SALT=0
+for a in "${EXTRA[@]+"${EXTRA[@]}"}"; do
+    { [ "$PREV" = "--operator" ] && [ "$a" = "hash" ]; } && HASH=1
+    [ "$a" = "--operator=hash" ] && HASH=1
+    case "$a" in --hash-salt-file|--hash-salt-file=*) HAS_SALT=1 ;; esac
+    PREV="$a"
+done
+if [ "$HASH" = 1 ] && [ "$HAS_SALT" = 0 ]; then
+    EXTRA+=(--hash-salt-file "$REVIEW_DIR/hash_salt.txt")
+fi
 
 JOB_NAME="$(basename "$REVIEW_DIR")"
 if [ -n "${SLURM_ARRAY_TASK_ID:-}" ]; then

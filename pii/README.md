@@ -53,7 +53,7 @@ python -m pip install pdfminer.six
 
 ## presidio_review/
 
-Uses [Microsoft Presidio](https://microsoft.github.io/presidio/) to find PII, then pauses for a person to mark each finding **REDACT** or **KEEP** in a spreadsheet before anything is changed. Redacted copies keep their original format, and scans get black boxes plus a new searchable text layer.
+Uses [Presidio](https://presidio.dataprivacystack.org/) to find PII, then pauses for a person to mark each finding **REDACT** or **KEEP** in a spreadsheet before anything is changed. Redacted copies keep their original format, and scans get black boxes plus a new searchable text layer.
 
 ```
 analyze.py  →  review.csv  →  reviewer marks REDACT / KEEP  →  anonymize.py  →  redacted copies + audit log

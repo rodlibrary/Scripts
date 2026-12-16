@@ -108,7 +108,7 @@ from PIL import Image
 import pdfminer.high_level
 import pytesseract
 
-from presidio_analyzer import AnalyzerEngine, RecognizerResult
+from presidio_analyzer import AnalyzerEngine, RecognizerRegistry, RecognizerResult
 from presidio_structured import PandasAnalysisBuilder
 
 
@@ -305,6 +305,14 @@ ARCHIVE_FORMAT_FIELDS = [
 
 SCDIF_RECORD_TYPE_RE = re.compile(r"^[1-8][A-Z]$")
 
+# Entity types that come only from the database-export schema (field
+# positions and key/value names), never from Presidio's recognizers. They're
+# valid in --entities but must not be passed to AnalyzerEngine.analyze():
+# since Presidio 2.2.365 unsupported entities log a deprecation warning, and
+# a future release will raise an error instead.
+SCHEMA_ONLY_ENTITIES = {"STREET_ADDRESS", "ZIP_CODE", "DATE_OF_BIRTH",
+                        "ALIEN_NUMBER", "MEDICARE_MEDICAID_ID"}
+
 # Key/value field names (3L custom casework fields, 2E fill-ins) that mark
 # the value itself as a known identifier.
 KV_KNOWN_PATTERNS = [
@@ -389,6 +397,8 @@ def extract_text_from_eml(eml_path: str) -> str:
 def analyze_unstructured_text(analyzer: AnalyzerEngine, text: str, language: str,
                                entities=None, context=None):
     """Run the Presidio analyzer directly on a (short) piece of free text."""
+    if entities is not None and not entities:
+        return []  # only schema-only types were requested; nothing for Presidio to find
     return analyzer.analyze(text=text, language=language, entities=entities,
                             context=context or None)
 
@@ -474,7 +484,7 @@ def analyze_structured_csv(analyzer: AnalyzerEngine, csv_path: str, language: st
 
     matches = []
     for column, entity_type in tabular_analysis.entity_mapping.items():
-        if entities and entity_type not in entities:
+        if entities is not None and entity_type not in entities:
             continue
         if column not in df.columns:
             continue
@@ -597,6 +607,14 @@ def _init_worker(cfg):
     global _worker_analyzer, _cfg
     _cfg = cfg
     _worker_analyzer = _build_analyzer(cfg["language"], cfg.get("spacy_model"))
+    # The entities to pass to Presidio: the requested ones this analyzer
+    # supports (None = all). Schema-only types are handled by the field logic.
+    requested = cfg["entities"]
+    if requested is None:
+        cfg["analyzer_entities"] = None
+    else:
+        supported = set(_worker_analyzer.get_supported_entities(cfg["language"]))
+        cfg["analyzer_entities"] = [e for e in requested if e in supported]
 
 
 class _Collector:
@@ -657,7 +675,7 @@ def process_file(task):
     main process, which is the only place that writes to the output CSVs.
     """
     file_path = task["path"]
-    language, entities = _cfg["language"], _cfg["entities"]
+    language, entities = _cfg["language"], _cfg["analyzer_entities"]
     out = _Collector(_display_name(file_path))
     ext = os.path.splitext(file_path)[1].lower().lstrip(".")
     analyzer = _worker_analyzer
@@ -754,11 +772,12 @@ def _analyze_db_record(out, source_type, rec_type, values, layout, offset):
         text = value.replace("|", "\n") if source_type == "scdif" else value
         try:
             if len(text) > cfg["max_text_chars"]:
-                results = analyze_long_text(analyzer, text, cfg["language"], entities,
+                results = analyze_long_text(analyzer, text, cfg["language"],
+                                            cfg["analyzer_entities"],
                                             max_chars=cfg["max_text_chars"])
             else:
                 results = analyze_unstructured_text(analyzer, text, cfg["language"],
-                                                    entities, context)
+                                                    cfg["analyzer_entities"], context)
         except Exception as e:
             out.error("analysis", f"{base_loc},field={name}: {e}")
             return
@@ -866,7 +885,7 @@ def process_text_chunk(task):
     text = raw.decode(encoding, errors="replace")
     try:
         results = analyze_long_text(_worker_analyzer, text, cfg["language"],
-                                    cfg["entities"], max_chars=cfg["max_text_chars"],
+                                    cfg["analyzer_entities"], max_chars=cfg["max_text_chars"],
                                     limit=core_chars)
     except Exception as e:
         out.error("analysis", f"bytes {kstart}-{kend}: {e}")
@@ -1000,6 +1019,29 @@ def build_tasks(file_paths, args, input_dir):
     return tasks, pre_errors
 
 
+def check_entities(parser, entities, language, scdif_schema):
+    """
+    Stop with a clear message if --entities names a type that neither Presidio
+    nor the database-export schema can produce (usually a typo). Uses the
+    recognizer registry, so no spaCy model is loaded in the main process.
+    """
+    registry = RecognizerRegistry(supported_languages=[language])
+    registry.load_predefined_recognizers(languages=[language])
+    presidio = set(registry.get_supported_entities([language]))
+    schema = set(SCHEMA_ONLY_ENTITIES)
+    schema.update(entity for _, entity in KV_KNOWN_PATTERNS)
+    for layout in scdif_schema.values():
+        for _, role in layout:
+            if isinstance(role, str) and role.startswith("known:"):
+                schema.add(role.split(":", 1)[1])
+    unknown = [e for e in entities if e not in presidio | schema]
+    if unknown:
+        parser.error(
+            f"--entities: unknown type(s) {', '.join(unknown)}.\n"
+            f"  Presidio ({language}): {', '.join(sorted(presidio))}\n"
+            f"  Database-export schema: {', '.join(sorted(schema - presidio))}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="OCR + PII analysis pipeline")
     parser.add_argument(
@@ -1112,7 +1154,8 @@ def main():
     )
     args = parser.parse_args()
 
-    entities = args.entities.split(",") if args.entities else None
+    entities = ([e.strip().upper() for e in args.entities.split(",") if e.strip()]
+                if args.entities else None) or None
     num_procs = max(1, args.num_procs)
 
     output_dir = args.output_dir or os.path.join(args.input_dir, "results")
@@ -1125,6 +1168,9 @@ def main():
     scdif_schema = dict(SCDIF_SCHEMA)
     if args.db_schema:
         scdif_schema.update(load_schema_override(args.db_schema))
+
+    if entities:
+        check_entities(parser, entities, args.language, scdif_schema)
 
     cfg = {
         "input_dir": args.input_dir,

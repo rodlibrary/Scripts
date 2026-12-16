@@ -1,7 +1,12 @@
-PII review and redaction pipeline (Microsoft Presidio)
-=======================================================
+PII review and redaction pipeline (Presidio)
+============================================
 
 Runs on an HPC cluster with SLURM, using a Python virtual environment.
+Needs Presidio 2.2.366 or later (now maintained by the community-run Data
+Privacy Stack project, github.com/data-privacy-stack/presidio; docs at
+presidio.dataprivacystack.org). If your /data/$USER/pve was set up before
+December 2026, upgrade it from a login node:
+  /data/$USER/pve/bin/pip install -U -r requirements.txt
 Put all of these files in one folder on the cluster and run sbatch from it.
 
 Input directory: /data/$USER/pii, for both IQ and Non-IQ data. Every job
@@ -167,6 +172,9 @@ them, but without the field policy.
      sbatch analyze.script file=docs/letter.pdf             one file
      sbatch analyze.script file='docs/*.eml',report.pdf     wildcards (quoted), several
      sbatch analyze.script --entities PERSON,EMAIL_ADDRESS  any analyze_pipeline.py option
+   --entities takes Presidio types and, for database exports, the schema
+   types STREET_ADDRESS, ZIP_CODE, DATE_OF_BIRTH, ALIEN_NUMBER and
+   MEDICARE_MEDICAID_ID. A misspelled type stops the job with the full list.
    Results: /data/$USER/pii/results/pii_results_<job>.csv
    Errors:  /data/$USER/pii/results/pii_errors_<job>.csv. READ IT: files that
             couldn't be read are listed here and were NOT analyzed.

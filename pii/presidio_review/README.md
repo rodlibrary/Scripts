@@ -31,6 +31,12 @@ pip install -r requirements.txt
 python -m spacy download en_core_web_lg
 ```
 
+This needs Python 3.11–3.14 and Presidio 2.2.366 or later. Presidio is now maintained by the
+community-run [Data Privacy Stack](https://github.com/data-privacy-stack/presidio) project
+(it started at Microsoft); its documentation is at
+[presidio.dataprivacystack.org](https://presidio.dataprivacystack.org/). If you set up an
+environment before December 2026, upgrade it with `pip install -U -r requirements.txt`.
+
 Tesseract is a separate program:
 - **Windows:** the UB Mannheim installer (github.com/UB-Mannheim/tesseract/wiki). Add it to PATH,
   or set `pytesseract.pytesseract.tesseract_cmd` in `ocr.py`.
@@ -86,8 +92,8 @@ Common options:
 | Option | Meaning |
 |---|---|
 | `--threshold 0.4` | Minimum Presidio score to report |
-| `--entities PERSON EMAIL_ADDRESS` | Look only for these types |
-| `--exclude-entities UK_NHS AU_TFN` | Ignore these types. Useful for US data, where Presidio tends to label phone numbers `UK_NHS`. |
+| `--entities PERSON EMAIL_ADDRESS` | Look only for these types. An unknown type stops the run with the list of [types Presidio detects](https://presidio.dataprivacystack.org/supported_entities/). |
+| `--exclude-entities UK_NHS` | Ignore these types. Useful for US data, where Presidio tends to label phone numbers `UK_NHS`. Most other country-specific types (e.g. `AU_TFN`) are already off by default. |
 | `--ocr auto` (default) | OCR images and PDF pages with no text layer |
 | `--ocr always` | OCR every PDF page; also catches text inside images embedded in digital PDFs |
 | `--ocr off` | Never OCR; scans are reported and left out of the output |
@@ -139,7 +145,8 @@ python anonymize.py --input docs/ --review review.csv --output-dir redacted/
 
 | Option | Meaning |
 |---|---|
-| `--operator replace` (default) | How text, Word, Excel and CSV redactions look: `replace` gives `<PERSON>`, `redact` removes the text, `mask` gives `****`, `hash` gives a hash. PDFs and images always get black boxes. |
+| `--operator replace` (default) | How text, Word, Excel and CSV redactions look: `replace` gives `<PERSON>`, `redact` removes the text, `mask` gives `****`, `hash` gives a SHA-256 hash, the same for every occurrence of a value in one run. PDFs and images always get black boxes. |
+| `--hash-salt-file salt.txt` | With `--operator hash`: keep the secret salt in this file, so a value gets the same hash in every run that uses it. Created if missing. Keep it private and never release it: anyone with it can test guesses against the hashes. |
 | `--pdf-dpi 200` | Resolution of flattened PDF pages (also what the searchable layer is OCR'd from; 300 helps small print) |
 | `--no-text-layer` | Image-only PDFs, without the searchable layer |
 | `--keep-metadata` | Keep author fields in Word and Excel files |
