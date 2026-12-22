@@ -13,7 +13,7 @@ Each folder has its own README with setup steps, commands and options. Open a fo
 | [**htt**](htt/) | Transcribe handwriting with Gemini and build searchable PDFs | Local |
 | [**images**](images/) | Find duplicate and near-duplicate images | Local |
 | [**iq**](iq/) | Convert Intranet Quorum / SCDIF exports and load them into BigQuery; generate and validate synthetic SCDIF test data | Local / HPC |
-| [**metadata**](metadata/) | Read and write metadata for WAV, video, WebVTT and images; count PDF pages; extract entities; summarize documents | Local |
+| [**metadata**](metadata/) | Read and write metadata for WAV, video, WebVTT and images; count PDF pages; extract entities, including agent and subject suggestions for ArchivesSpace; summarize documents | Local |
 | [**ocr**](ocr/) | Make images and PDFs searchable with Tesseract, OCRmyPDF or Gemini | Local / HPC |
 | [**pii**](pii/) | Find and redact personal information: quick PDF scan, Presidio with human review, and an HPC pipeline | Local / HPC |
 | [**preservica**](preservica/) | Export Preservica metadata to CSV (also weekly on GitHub Actions); read, download and update records through the API or Postman; write download counts into asset metadata; report storage use (hot and cold) and monthly figures for the DCDS stats sheet with Postman | Local / GitHub Actions / Postman |
