@@ -15,6 +15,7 @@ Read, write and generate descriptive and technical metadata for audio, video, im
 | **Documents** | | |
 | [`count_pdf_pages.py`](count_pdf_pages.py) | Counts pages in every PDF and exports them to CSV | Local |
 | [`extract_entities.py`](extract_entities.py) | Finds names, places, organizations, dates etc. in text files (spaCy) and exports them to CSV | Local |
+| [`archives_ner.py`](archives_ner.py) | Finds people, families, organizations, places and topics in redacted OCR text (Gemini or GLiNER2) and builds a review sheet for OpenRefine and ArchivesSpace ([full guide](README_archives_ner.md)) | Local (Gemini needs an API key) |
 | [`summarize_docs_gemini.py`](summarize_docs_gemini.py) | Writes a summary (up to 250 words) of every document to CSV using Google Gemini | Local (needs a Gemini API key) |
 | **CSV templates** | | |
 | [`bext_metadata_template.csv`](bext_metadata_template.csv) / [`example_bext_metadata.csv`](example_bext_metadata.csv) | Blank template and filled-in example for `embed_bext_metadata.py` | |
@@ -149,6 +150,17 @@ python extract_entities.py --input_dir "\path\to\texts" --output_file entities.c
 | `--recursive` | Include subfolders | Off |
 | `--model` | spaCy model (`en_core_web_lg` is more accurate but larger) | `en_core_web_sm` |
 | `--max_length` | Raise for very large files | `1000000` characters |
+
+### archives_ner.py
+
+Suggests agents and subjects for ArchivesSpace from OCR text, using Gemini or GLiNER2 (which runs entirely on your computer). Results go to a CSV for OpenRefine and archivist review. Redact the text first; see [README_archives_ner.md](README_archives_ner.md) for the full workflow and options.
+
+```powershell
+python -m pip install google-genai pydantic
+$env:GEMINI_API_KEY="your_api_key_here"
+python archives_ner.py extract "\path\to\redacted" --engine gemini --out results.jsonl --limit 10
+python archives_ner.py review results.jsonl --out review.csv
+```
 
 ### summarize_docs_gemini.py
 
