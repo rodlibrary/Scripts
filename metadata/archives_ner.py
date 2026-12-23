@@ -250,6 +250,12 @@ def cmd_extract(a):
         model = a.model or GLINER_MODEL
         engine = GlinerEngine(model, a.threshold)
     tally, bad_run, start = Counter(), 0, time.time()
+    # If an interrupted run left a cut-off last line, start on a new one, or the
+    # next record would be glued to it and lost.
+    out = Path(a.out)
+    if out.exists() and out.stat().st_size and not out.read_bytes().endswith(b"\n"):
+        with open(out, "a", encoding="utf-8") as fh:
+            fh.write("\n")
     with open(a.out, "a", encoding="utf-8") as fh:
         for n, (page, text) in enumerate(todo, 1):
             rec = {"page": page, "engine": a.engine, "model": model, "status": "ok",

@@ -6,6 +6,10 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=24:00:00
+# Each worker needs 1-2 GB. If a job stops with "a worker process was killed", remove
+# one # below to ask for more memory than your cluster's default (see RESOURCES in
+# README.txt).
+##SBATCH --mem=48G
 
 # Non-IQ data: PII analysis of PDFs, images, emails, CSVs and text files.
 # (For IQ / SCDIF exports use iq_analyze.script instead.)
@@ -127,6 +131,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+
+# One thread per worker: the workers already use every CPU of the job, and extra
+# Tesseract/math threads would only compete with them.
+export OMP_THREAD_LIMIT=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 
 python analyze_pipeline.py \
     --input_dir "$INPUT_DIR" \

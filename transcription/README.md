@@ -44,6 +44,7 @@ Download `whisperx.script` and edit these lines:
 |---|---|
 | `export HF_TOKEN="insert token here"` | Your Hugging Face token |
 | `MODEL="large"` | Optional: `tiny`, `base`, `small` or `medium` for faster, less accurate results |
+| `JOBS=2` | Optional: files transcribed at once. Each needs its own copy of the model in memory (about 10 GB for `large`) |
 
 > **Edit only the copy you upload to the HPC.** Never commit a version containing your token to GitHub, because this repository is public.
 
@@ -79,7 +80,7 @@ pve/bin/pip install -U openai-whisper
 ### 2. Run
 
 1. Create an `audio` folder in your HPC directory.
-2. Upload `whisper.script` to your HPC directory. It finds your environment at `/data/$USER/pve` automatically; to use a smaller model, change `MODEL_SIZE="large"`.
+2. Upload `whisper.script` to your HPC directory. It finds your environment at `/data/$USER/pve` automatically; to use a smaller model, change `MODEL_SIZE="large"`. `JOBS=2` is the number of files transcribed at once; each needs about 10 GB of memory with `large`.
 3. Upload your files (`.mp3 .wav .m4a .aac .flac .ogg .wma .mp4 .mkv .mov .webm`) to `audio/`.
 4. Open Terminal and enter:
 
@@ -87,4 +88,4 @@ pve/bin/pip install -U openai-whisper
    sbatch whisper.script
    ```
 
-**Output:** transcripts in `audio/transcripts/`.
+**Output:** transcripts in `audio/transcripts/`. With either script, if a file fails the rest still run, the job ends as FAILED, and the `.err` file names it.

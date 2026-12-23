@@ -122,8 +122,10 @@ def main():
     # OCR must run with the same settings as analyze.py, or text offsets won't line up
     review_path = Path(args.review)
     settings_path = review_path.with_name(review_path.stem + "_settings.json")
-    saved = json.loads(settings_path.read_text(encoding="utf-8")).get("ocr", {}) \
-        if settings_path.exists() else {}
+    settings = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
+    saved = settings.get("ocr", {})
+    # Files analyze.py read, with their fingerprints (None: made by an older analyze.py)
+    analyzed = settings.get("analyzed_files")
     ocr = OcrSettings(**saved, cache_dir=review_path.with_name(review_path.stem + "_ocr_cache"))
 
     # ---- Load and validate reviewer decisions ----------------------------
@@ -175,12 +177,24 @@ def main():
             not_output.append(f"{rel}: unsupported file type")
             continue
 
-        if file_rows:
-            expected = file_rows[0].get("file_sha256")
+        if analyzed is not None and rel not in analyzed:
+            # Added since the analysis, or unreadable then. Nobody has looked for PII in
+            # it, so it must not turn up among the redacted copies.
+            not_output.append(f"{rel}: was NOT analyzed; run analyze.py on it first")
+            continue
+
+        if file_rows or analyzed is not None:
+            expected = file_rows[0].get("file_sha256") if file_rows else analyzed[rel]
             if expected and hashlib.sha256(src.read_bytes()).hexdigest() != expected:
                 sys.exit(f"{rel} changed after analysis; re-run analyze.py and review again.")
 
-        doc = formats.load(src, ocr)
+        try:
+            doc = formats.load(src, ocr)
+        except Exception as e:  # corrupt / password-protected files
+            if file_rows:
+                raise
+            not_output.append(f"{rel}: could not be read ({e.__class__.__name__}: {e})")
+            continue
         if not doc.text.strip() and isinstance(doc, (formats.PdfDoc, formats.ImageDoc)):
             not_output.append(f"{rel}: no text could be read (OCR off/unavailable, or nothing "
                               f"recognized); needs manual redaction")
@@ -237,7 +251,8 @@ def main():
                                           "detected_text", "action", "reviewer_notes"])
         w.writeheader()
         w.writerows(audit)
-    print(f"Audit log: {audit_path}")
+    print(f"Audit log: {audit_path} (lists the original text of every finding: "
+          f"don't release it with the redacted files)")
 
     if not_output:
         print(f"\n{len(not_output)} file(s) were NOT written to {out_dir} and need manual handling:")

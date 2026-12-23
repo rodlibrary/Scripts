@@ -19,7 +19,8 @@ import argparse
 import csv
 import os
 import sys
-from itertools import combinations
+
+import numpy as np
 
 try:
     from PIL import Image
@@ -35,6 +36,12 @@ except ImportError:
 IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tiff", ".tif", ".webp", ".heic"
 }
+
+try:  # Pillow can't read .heic by itself: pip install pillow-heif
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:
+    pass
 
 HASH_FUNCS = {
     "phash": imagehash.phash,       # perceptual hash - good general default
@@ -90,10 +97,15 @@ def group_similar_images(hashes, threshold):
         if ra != rb:
             parent[rb] = ra
 
-    for a, b in combinations(paths, 2):
-        distance = hashes[a] - hashes[b]
-        if distance <= threshold:
-            union(a, b)
+    # Compare each hash with all later ones at once (Hamming distance = number
+    # of differing bits), which is far faster than one pair at a time in Python.
+    if paths:
+        bits = np.array([np.packbits(hashes[p].hash.flatten()) for p in paths])
+        popcount = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint16)
+        for i in range(len(paths) - 1):
+            distances = popcount[bits[i + 1:] ^ bits[i]].sum(axis=1)
+            for j in np.flatnonzero(distances <= threshold):
+                union(paths[i], paths[i + 1 + int(j)])
 
     groups = {}
     for p in paths:

@@ -78,7 +78,7 @@ import os
 import re
 import argparse
 import html
-import multiprocessing as mp
+import sys
 from collections import defaultdict
 from email import policy
 from email.parser import BytesParser
@@ -86,7 +86,7 @@ from email.parser import BytesParser
 import pandas as pd
 import pdfminer.high_level
 import pytesseract
-from PIL import Image
+from PIL import Image, ImageSequence
 
 from presidio_analyzer import RecognizerResult
 from presidio_anonymizer import AnonymizerEngine
@@ -111,8 +111,10 @@ def extract_text_from_pdf(pdf_path: str) -> str:
 
 
 def extract_text_from_image(image_path: str) -> str:
-    img = Image.open(image_path)
-    return pytesseract.image_to_string(img)
+    # Every page: a scanned multi-page TIFF holds one image per page
+    with Image.open(image_path) as img:
+        return "\n".join(pytesseract.image_to_string(frame.convert("RGB"))
+                         for frame in ImageSequence.Iterator(img))
 
 
 def extract_text_from_txt(txt_path: str) -> str:
@@ -174,8 +176,11 @@ def output_path(output_dir, rel_path, new_ext=None):
 
 def parse_location(location_str: str):
     """'column=NAME,row=3' -> ('NAME', 3)"""
-    parts = dict(kv.split("=", 1) for kv in location_str.split(","))
-    return parts["column"], int(parts["row"])
+    # The column name comes from the data and may itself contain commas or "="
+    column, _, row = location_str.rpartition(",row=")
+    if not column.startswith("column="):
+        raise ValueError(f"unexpected location {location_str!r}")
+    return column[len("column="):], int(row)
 
 
 def parse_db_location(location_str: str):
@@ -335,7 +340,7 @@ def anonymize_unstructured_file(anonymizer, rel, rows, cfg):
 
 
 def anonymize_structured_file(anonymizer, rel, rows, cfg):
-    df = pd.read_csv(os.path.join(cfg["input_dir"], rel), dtype=str).fillna("")
+    df = pd.read_csv(os.path.join(cfg["input_dir"], rel), dtype=str, keep_default_na=False)
 
     cell_groups = defaultdict(list)
     for r in rows:
@@ -498,6 +503,37 @@ def _init_worker(cfg):
     global _worker_anonymizer, _cfg
     _cfg = cfg
     _worker_anonymizer = AnonymizerEngine()
+
+
+def run_tasks(func, tasks, num_procs, cfg):
+    """
+    Yield func(task) for every task, in the order they finish, using up to
+    `num_procs` worker processes (never more than there are tasks).
+
+    Uses ProcessPoolExecutor rather than multiprocessing.Pool: when a worker is
+    killed (usually for running out of memory), Pool waits forever for its
+    result, while this stops with an error.
+    """
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from concurrent.futures.process import BrokenProcessPool
+    num_procs = min(num_procs, len(tasks), 61)   # 61 is Windows' limit
+    if num_procs <= 1:
+        _init_worker(cfg)
+        for task in tasks:
+            yield func(task)
+        return
+    with ProcessPoolExecutor(max_workers=num_procs, initializer=_init_worker,
+                             initargs=(cfg,)) as pool:
+        futures = {pool.submit(func, task) for task in tasks}
+        try:
+            for future in as_completed(futures):
+                futures.discard(future)
+                yield future.result()
+        except BrokenProcessPool:
+            sys.exit(f"ERROR: a worker process was killed, most likely because the job ran out "
+                     f"of memory with {num_procs} workers. The output is INCOMPLETE: run it again "
+                     f"with more memory (sbatch --mem=...) or fewer workers "
+                     f"(sbatch --cpus-per-task=..., or --num_procs).")
 
 
 def process_task(task):
@@ -686,12 +722,8 @@ def main():
     if not tasks:
         print(f"No PII entities found in {args.pii_results_csv}; nothing to anonymize.")
         outcomes = []
-    elif num_procs == 1:
-        _init_worker(cfg)
-        outcomes = [process_task(t) for t in tasks]
     else:
-        with mp.Pool(processes=num_procs, initializer=_init_worker, initargs=(cfg,)) as pool:
-            outcomes = list(pool.imap_unordered(process_task, tasks))
+        outcomes = list(run_tasks(process_task, tasks, num_procs, cfg))
 
     records = []
     db_outcomes = defaultdict(list)

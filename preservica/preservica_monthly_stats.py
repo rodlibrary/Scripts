@@ -281,7 +281,7 @@ def walk_asset(p, ref, integrity, month_start):
     """
     reps = p.get_xml(f"/api/entity/information-objects/{ref}/representations", "representations")
     if reps is None:
-        return {}, None
+        raise RuntimeError("Preservica didn't return its representations")
     co_reps = defaultdict(set)                 # content object UUID -> representation types
     for rep in iter_local(reps, "Representation"):
         url, rtype = (rep.text or "").strip(), rep.get("type") or "?"

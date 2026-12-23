@@ -38,14 +38,10 @@ LEADING = 12
 MARGIN = 24
 
 
-def load_image_as_rgb(image_path: Path) -> Image.Image:
-    """Open an image (handles multi-frame TIFFs) and normalize to RGB."""
+def load_image(image_path: Path) -> Image.Image:
+    """Open an image at its first frame."""
     img = Image.open(image_path)
     img.seek(0)  # first frame/page only, for multi-page TIFFs
-    if img.mode in ("CMYK", "P", "LA", "RGBA"):
-        img = img.convert("RGB")
-    elif img.mode != "RGB":
-        img = img.convert("RGB")
     return img
 
 
@@ -80,9 +76,12 @@ def add_invisible_text_layer(c: canvas.Canvas, text: str, page_width: float, pag
         else:
             wrapped_lines.append("")
 
-    text_obj = c.beginText(MARGIN, page_height - MARGIN)
-    text_obj.setFont(FONT_NAME, FONT_SIZE)
-    text_obj.setLeading(LEADING)
+    # Shrink the lines if needed so a long transcription stays on the page: text
+    # past the bottom edge isn't found by a search.
+    scale = min(1.0, max(page_height - 2 * MARGIN, 1) / (len(wrapped_lines) * LEADING))
+    text_obj = c.beginText(MARGIN, page_height - MARGIN - FONT_SIZE * scale)
+    text_obj.setFont(FONT_NAME, FONT_SIZE * scale)
+    text_obj.setLeading(LEADING * scale)
     text_obj.setTextRenderMode(3)  # invisible text, still selectable/searchable
 
     for line in wrapped_lines:
@@ -121,17 +120,23 @@ def build_pdf(directory: Path, output_path: Path):
                       file=sys.stderr)
 
         try:
-            img = load_image_as_rgb(image_path)
+            img = load_image(image_path)
         except Exception as e:
             print(f"Warning: could not open '{image_path.name}' ({e}); skipping",
                   file=sys.stderr)
             continue
 
+        if getattr(img, "n_frames", 1) > 1:
+            print(f"Warning: '{image_path.name}' has {img.n_frames} pages; only the first "
+                  f"is included. Split it into one file per page.", file=sys.stderr)
+
         page_width, page_height = compute_page_size(img)
         c.setPageSize((page_width, page_height))
 
         c.drawImage(
-            ImageReader(img), 0, 0,
+            # A JPEG goes in as it is (smaller, faster, no quality loss)
+            str(image_path) if img.format == "JPEG" and img.mode in ("RGB", "L")
+            else ImageReader(img.convert("RGB")), 0, 0,
             width=page_width, height=page_height,
             preserveAspectRatio=False,
         )

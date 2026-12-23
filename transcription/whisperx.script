@@ -18,6 +18,12 @@ AUDIO_DIR="audio"
 export HF_TOKEN="insert token here"
 
 
+# JOBS -> How many files to transcribe at the same time. The job's CPUs are
+#         divided between them. Each needs its own copy of the model in memory
+#         (about 10 GB for "large"), so raise this only if the job has enough.
+
+JOBS=2
+
 ######################################
 ## No need to modify anything below ##
 ######################################
@@ -25,13 +31,21 @@ export HF_TOKEN="insert token here"
 OUTPUT_DIR="transcripts"
 LOG_DIR="logs"
 
+if [[ "$HF_TOKEN" == insert* ]]; then
+    echo "ERROR: put your Hugging Face token in HF_TOKEN at the top of this script." >&2
+    exit 1
+fi
+
 cd "$AUDIO_DIR" || exit 1
 
 mkdir -p "$OUTPUT_DIR"
 mkdir -p "$LOG_DIR"
-shopt -s nullglob
+shopt -s nullglob nocasematch      # nocasematch: also match .MP3, .WAV, ...
 
-max_jobs=$SLURM_CPUS_PER_TASK
+cpus="${SLURM_CPUS_PER_TASK:-1}"
+threads=$(( cpus / JOBS > 0 ? cpus / JOBS : 1 ))
+export OMP_NUM_THREADS="$threads"
+pids=(); names=()
 
 for file in *; do
 
@@ -45,17 +59,29 @@ for file in *; do
                 --model "$MODEL" \
                 --language en \
                 --compute_type float32 \
+                --threads "$threads" \
                 --diarize \
                 --hf_token "$HF_TOKEN" \
                 --output_dir "$OUTPUT_DIR" \
                 > "$LOG_DIR/${base}.out" \
                 2> "$LOG_DIR/${base}.err" &
+            pids+=("$!"); names+=("$file")
 
             # throttle parallel jobs
-            while [ "$(jobs -r | wc -l)" -ge "$max_jobs" ]; do
+            while [ "$(jobs -r | wc -l)" -ge "$JOBS" ]; do
                 sleep 1
             done
             ;;
     esac
 done
-wait
+
+# Wait for each file, and report the job as failed if any of them did
+failed=0
+for i in "${!pids[@]}"; do
+    if ! wait "${pids[$i]}"; then
+        echo "FAILED: ${names[$i]}" >&2
+        failed=$((failed + 1))
+    fi
+done
+echo "Transcribed $(( ${#pids[@]} - failed )) of ${#pids[@]} file(s)."
+[ "$failed" -eq 0 ]

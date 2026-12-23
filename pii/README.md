@@ -45,9 +45,11 @@ python -m pip install pdfminer.six
 |---|---|---|
 | `directory` | Folder of PDFs (subfolders included) | — |
 | `-o`, `--output` | Output CSV | `pii_scan_results.csv` |
-| `--mask` | Hide matches in the CSV except the last 4 characters | Off |
+| `--mask` | Hide matches except the last 4 characters, and blank them out in the context column | Off |
 | `--context-chars` | Characters of surrounding text to include | `50` |
 | `--no-recursive` | Don't scan subfolders | Subfolders are scanned |
+
+Pages with no text layer (scans) can't be checked. They're listed as `NO_TEXT`: OCR them and scan again.
 
 ---
 

@@ -25,7 +25,8 @@ Notes:
     (e.g. non-US phone formats, PII embedded in images/scans with no text
     layer). Always have a human review the CSV output.
   - Scanned/image-only PDFs have no extractable text; this script will not
-    find PII in them (OCR is out of scope here).
+    find PII in them (OCR is out of scope here). Such pages are listed in the
+    CSV as NO_TEXT, so they aren't mistaken for clean ones.
 """
 
 import argparse
@@ -97,6 +98,20 @@ def mask_value(value: str) -> str:
     return value[0] + "*" * (len(value) - 2) + value[-1]
 
 
+def mask_text(text: str) -> str:
+    """The text with every PII match blanked out, at the same length, so the
+    context column doesn't show what --mask hides in the match column."""
+    chars = list(text)
+    for pii_type, pattern in PII_PATTERNS.items():
+        for m in pattern.finditer(text):
+            if pii_type == "CREDIT_CARD" and not luhn_valid(m.group()):
+                continue
+            for i in range(m.start(), m.end()):
+                if chars[i].isalnum():
+                    chars[i] = "*"
+    return "".join(chars)
+
+
 def get_page_text(layout_items):
     """Concatenate text from LTTextContainer items on a page."""
     parts = []
@@ -106,15 +121,19 @@ def get_page_text(layout_items):
     return "".join(parts)
 
 
-def scan_pdf(filepath, context_chars=50):
+def scan_pdf(filepath, context_chars=50, mask=False):
     """
     Yield dicts of {page, pii_type, match, context} for a single PDF file.
+    Pages with no text layer are yielded as pii_type NO_TEXT: they were not checked.
     Raises exceptions on unreadable/corrupt files; caller should catch.
     """
     for page_num, page_layout in enumerate(extract_pages(filepath), start=1):
         text = get_page_text(page_layout)
         if not text.strip():
+            yield {"page": page_num, "pii_type": "NO_TEXT", "match": "",
+                   "context": "No text layer (scan or blank page): NOT checked. OCR it first."}
             continue
+        context_text = mask_text(text) if mask else text
 
         for pii_type, pattern in PII_PATTERNS.items():
             for m in pattern.finditer(text):
@@ -125,7 +144,7 @@ def scan_pdf(filepath, context_chars=50):
 
                 start = max(0, m.start() - context_chars)
                 end = min(len(text), m.end() + context_chars)
-                context = text[start:end].replace("\n", " ").strip()
+                context = context_text[start:end].replace("\n", " ").strip()
 
                 yield {
                     "page": page_num,
@@ -183,6 +202,7 @@ def main():
 
     total_findings = 0
     files_with_errors = 0
+    pages_without_text = 0
 
     with open(args.output, "w", newline="", encoding="utf-8") as csvfile:
         writer = csv.writer(csvfile)
@@ -196,7 +216,8 @@ def main():
             scanned_at = datetime.now().isoformat(timespec="seconds")
 
             try:
-                findings = list(scan_pdf(filepath, context_chars=args.context_chars))
+                findings = list(scan_pdf(filepath, context_chars=args.context_chars,
+                                         mask=args.mask))
             except Exception as exc:  # noqa: BLE001 - report and continue
                 files_with_errors += 1
                 writer.writerow(
@@ -219,15 +240,21 @@ def main():
                         scanned_at,
                     ]
                 )
-            total_findings += len(findings)
-            if findings:
-                print(f"  -> {len(findings)} potential PII item(s) found")
+            no_text = sum(1 for f in findings if f["pii_type"] == "NO_TEXT")
+            pages_without_text += no_text
+            total_findings += len(findings) - no_text
+            if len(findings) > no_text:
+                print(f"  -> {len(findings) - no_text} potential PII item(s) found")
+            if no_text:
+                print(f"  -> {no_text} page(s) have no text layer and were NOT checked")
 
     print()
     print(f"Done. Scanned {len(pdf_files)} PDF file(s).")
     print(f"Total potential PII findings: {total_findings}")
     if files_with_errors:
         print(f"Files that failed to process: {files_with_errors}")
+    if pages_without_text:
+        print(f"Pages NOT checked because they have no text (OCR them first): {pages_without_text}")
     print(f"Results written to: {args.output}")
 
 

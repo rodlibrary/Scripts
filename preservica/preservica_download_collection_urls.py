@@ -10,7 +10,7 @@ in the working directory, or you can pass them explicitly to EntityAPI()
 """
 
 import csv
-from pyPreservica import EntityAPI, Folder, Asset, EntityType
+from pyPreservica import EntityAPI, Asset, EntityType
 
 # ---- Configuration -------------------------------------------------------
 
@@ -41,9 +41,10 @@ def collect_assets(folder_ref: str):
     Recursively walk a folder and yield every Asset found beneath it,
     at any depth.
     """
-    for entity in client.descendants(folder_ref):
+    # all_descendants(), because descendants() stops at the folder's direct children
+    for entity in client.all_descendants(folder_ref):
         if entity.entity_type == EntityType.ASSET:
-            # descendants() gives lightweight entries; fetch the full
+            # it gives lightweight entries; fetch the full
             # Asset object so we have title/reference etc.
             yield client.asset(entity.reference)
 

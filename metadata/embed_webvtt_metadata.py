@@ -219,8 +219,11 @@ def embed_metadata(vtt_path, row, dry_run=False):
     if dry_run:
         return
 
-    with open(vtt_path, "w", encoding="utf-8", newline="\n") as f:
+    # Write a copy first, so an interruption can't leave a half-written file.
+    tmp_path = vtt_path + ".partial"
+    with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(output_text)
+    os.replace(tmp_path, vtt_path)
 
 
 def find_vtt_files(directory):
@@ -274,7 +277,8 @@ def main():
         vtt_path = os.path.join(args.vtt_dir, filename)
         print(f"Processing {filename} ...")
 
-        if args.backup and not args.dry_run:
+        # Keep the first backup: on a rerun the file is no longer the original.
+        if args.backup and not args.dry_run and not os.path.exists(vtt_path + ".bak"):
             shutil.copy2(vtt_path, vtt_path + ".bak")
 
         try:

@@ -96,7 +96,7 @@ python ocr_pdfs.py "\path\to\pdfs" --output-dir "\path\to\output" --skip-text
 | Option | Meaning | Default |
 |---|---|---|
 | `input_dir` | Folder of PDFs | — |
-| `--output-dir` | Where to save the OCR'd copies | Same folder as the input |
+| `--output-dir` | Where to save the OCR'd copies (with `-r`, subfolders are mirrored) | Next to each original |
 | `-l`, `--language` | Language(s), e.g. `eng+fra` | `eng` |
 | `-r`, `--recursive` | Include subfolders | Off |
 | `--skip-text` | Only OCR pages that have no text yet | Off |
@@ -128,6 +128,8 @@ python gemini_ocr_pdf.py --input "\path\to\pdfs" --output "\path\to\searchable_p
 | `--skip-existing` | Skip PDFs already in the output folder | Off |
 | `--api-key` | Key, if not set in `GEMINI_API_KEY` | — |
 
+If Gemini can't read some pages after several tries, the PDF is saved as `<name>.incomplete.pdf` and listed at the end, and `--skip-existing` tries it again next time.
+
 ## generate_searchable_pdf.py
 
 Same script as in [`../htt`](../htt/README.md#generate_searchable_pdfpy): pairs images with same-named `.txt` files and builds one searchable PDF.
@@ -153,7 +155,7 @@ Runs OCRmyPDF as a SLURM array job, one PDF per task, so many PDFs are processed
 4. Count the PDFs:
 
    ```bash
-   ls pdfs/*.pdf | wc -l
+   find pdfs -maxdepth 1 -iname "*.pdf" | wc -l
    ```
 
 5. Submit one task per PDF. Array numbering starts at 0, so for 37 PDFs use `0-36`:
@@ -164,11 +166,11 @@ Runs OCRmyPDF as a SLURM array job, one PDF per task, so many PDFs are processed
 
 It activates your environment at `/data/<catID>/pve` automatically.
 
-**Output:** OCR'd PDFs in `pdfs/ocr_completed/`, one log per file in `ocr_logs/`. By default pages that already have text are skipped and pages are deskewed; change `OCRMYPDF_OPTS` in the script to alter that.
+**Output:** OCR'd PDFs in `pdfs/ocr_completed/`, one log per file in `ocr_logs/`, and each task's messages in `ocrmypdf_<job>_<task>.out` and `.err`. A PDF that fails makes its task show as FAILED in `sacct`. By default pages that already have text are skipped and pages are deskewed; change `OCRMYPDF_OPTS` in the script to alter that.
 
 ## HPC: tesseract.script
 
-Runs Tesseract on every `.png .jpg .jpeg .tif .tiff` in an `images` folder, several at a time, writing `.txt`, `.pdf`, `.hocr` and ALTO `.xml` for each (one OCR pass per image). Everything goes into a single flat `outputs` folder, so give images unique file names.
+Runs Tesseract on every `.png .jpg .jpeg .tif .tiff` in an `images` folder, several at a time, writing `.txt`, `.pdf`, `.hocr` and ALTO `.xml` for each (one OCR pass per image). Subfolders of `images` are mirrored in `outputs`. If `scan1.jpg` and `scan1.tif` are in the same folder, the extension stays in the output name (`scan1.jpg.txt`). If an image fails, the rest still run and the job ends as FAILED; `Tesseract.err` lists the FAILED images.
 
 1. Upload `tesseract.script` to your HPC directory.
 2. Create an `images` folder next to it and upload your images.

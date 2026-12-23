@@ -63,7 +63,7 @@ def read_file(path: Path):
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        return raw.decode("utf-8", errors="replace")
+        return raw.decode("cp1252", errors="replace")  # older Windows files
 
 
 def extract_entities(nlp, text: str):
@@ -132,7 +132,9 @@ def main():
         writer.writerow(["file_name", "entity_text", "entity_label", "start_char", "end_char"])
 
         for i, path in enumerate(files, start=1):
-            print(f"[{i}/{len(files)}] Processing '{path.name}'...")
+            # With --recursive, same-named files in different folders need their path.
+            name = str(path.relative_to(args.input_dir)) if args.recursive else path.name
+            print(f"[{i}/{len(files)}] Processing '{name}'...")
             text = read_file(path)
             if text is None:
                 print(f"    Skipping '{path.name}' (binary or unreadable file).")
@@ -142,7 +144,7 @@ def main():
                 continue
             try:
                 for ent_text, label, start, end in extract_entities(nlp, text):
-                    writer.writerow([path.name, ent_text, label, start, end])
+                    writer.writerow([name, ent_text, label, start, end])
                     total_entities += 1
             except ValueError as e:
                 print(f"    Skipping '{path.name}' (spaCy error: {e}).")

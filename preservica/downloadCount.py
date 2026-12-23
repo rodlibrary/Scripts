@@ -36,7 +36,7 @@ def fetch_download_counts_from_audit_logs(server, token, start_date="2026-01-01T
     download_totals = {}
     
     while url:
-        response = requests.get(url, headers=headers, params=params)
+        response = requests.get(url, headers=headers, params=params, timeout=120)
         if response.status_code == 401:
             raise PermissionError("Token expired or unauthorized.")
         response.raise_for_status()

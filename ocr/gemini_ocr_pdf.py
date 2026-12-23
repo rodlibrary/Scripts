@@ -37,7 +37,6 @@ Usage
         --output ./searchable_pdfs \
         --model gemini-2.5-flash \
         --dpi 200 \
-        --overwrite \
         --skip-existing
 
 Notes
@@ -152,16 +151,17 @@ def ocr_page_with_gemini(
                     raw = raw[4:]
             blocks = json.loads(raw)
             if not isinstance(blocks, list):
-                return []
+                raise ValueError("the reply isn't a JSON list")
             return blocks
         except Exception as exc:  # noqa: BLE001 - retry on any transient issue
             last_error = exc
+            if attempt == max_retries - 1:
+                break
             wait = 2**attempt
             print(f"    ! Gemini request failed ({exc}); retrying in {wait}s...")
             time.sleep(wait)
 
-    print(f"    ! Giving up on this page after {max_retries} attempts: {last_error}")
-    return []
+    raise RuntimeError(f"gave up after {max_retries} attempts: {last_error}")
 
 
 def add_invisible_text_layer(
@@ -169,6 +169,9 @@ def add_invisible_text_layer(
 ) -> None:
     """Overlay invisible, searchable text on a page from normalized boxes."""
     page_w, page_h = page.rect.width, page.rect.height
+    # Boxes are measured on the page as displayed; text is written in the page's
+    # own coordinates, which differ when the page has a rotation flag.
+    derotate, rotation = page.derotation_matrix, page.rotation
 
     for block in blocks:
         text = (block.get("text") or "").strip()
@@ -192,20 +195,31 @@ def add_invisible_text_layer(
         if box_h <= 0 or box_w <= 0:
             continue
 
-        # Fit the invisible text into the box: insert_textbox auto-shrinks
-        # to fit width, so start from a fontsize based on box height.
-        fontsize = max(min(box_h * 0.85, 72), 1)
+        rect = fitz.Rect(x0, y0, x0 + box_w, y0 + box_h) * derotate
+        # Helvetica covers Western European text only; anything else (including
+        # curly quotes and dashes) would be written as "?", so use a wider font.
+        if all(ord(ch) < 256 for ch in text):
+            font = {"fontname": "helv"}
+        else:
+            font = {"fontname": "ocrcjk"}
+            page.insert_font(fontname="ocrcjk", fontbuffer=fitz.Font("cjk").buffer)
 
-        rect = fitz.Rect(x0, y0, x1, y1)
+        # insert_textbox writes NOTHING (and returns a negative number) when the
+        # text doesn't fit, so shrink the font until it does.
+        fontsize = max(min(box_h * 0.85, 72), 1)
         try:
-            page.insert_textbox(
+            while page.insert_textbox(
                 rect,
                 text,
                 fontsize=fontsize,
-                fontname="helv",
                 render_mode=3,  # invisible text
                 align=fitz.TEXT_ALIGN_LEFT,
-            )
+                rotate=rotation,
+                **font,
+            ) < 0:
+                if fontsize < 0.5:
+                    raise ValueError("text doesn't fit its box")
+                fontsize *= 0.85
         except Exception as exc:  # noqa: BLE001
             # Some boxes are pathological (zero area, huge text); skip them
             # rather than aborting the whole page.
@@ -218,21 +232,33 @@ def process_pdf(
     src_path: Path,
     dst_path: Path,
     dpi: int,
-) -> None:
+) -> list[int]:
+    """OCR one PDF. Returns the numbers of any pages Gemini couldn't read; the
+    PDF is then saved as <name>.incomplete.pdf so it isn't mistaken for a finished one."""
     print(f"-> {src_path.name}")
     doc = fitz.open(src_path)
 
+    failed_pages = []
     for page_index in range(len(doc)):
         page = doc[page_index]
         print(f"   page {page_index + 1}/{len(doc)}: rendering + OCR...")
         image_bytes = render_page_png(page, dpi)
-        blocks = ocr_page_with_gemini(client, model, image_bytes)
+        try:
+            blocks = ocr_page_with_gemini(client, model, image_bytes)
+        except RuntimeError as exc:
+            print(f"    ! Page {page_index + 1} has no text layer: {exc}")
+            failed_pages.append(page_index + 1)
+            continue
         add_invisible_text_layer(page, blocks)
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
+    if failed_pages:
+        dst_path = dst_path.with_name(dst_path.stem + ".incomplete.pdf")
+    doc.subset_fonts()
     doc.save(dst_path, garbage=4, deflate=True)
     doc.close()
     print(f"   saved: {dst_path}")
+    return failed_pages
 
 
 def main() -> None:
@@ -290,7 +316,11 @@ def main() -> None:
             print(f"-> {src_path.name} (skipped, already exists)")
             continue
         try:
-            process_pdf(client, args.model, src_path, dst_path, args.dpi)
+            bad_pages = process_pdf(client, args.model, src_path, dst_path, args.dpi)
+            if bad_pages:
+                failures.append(f"{src_path.name} (pages {', '.join(map(str, bad_pages))})")
+            else:
+                dst_path.with_name(dst_path.stem + ".incomplete.pdf").unlink(missing_ok=True)
         except Exception as exc:  # noqa: BLE001 - keep batch going
             print(f"   ! FAILED: {exc}")
             failures.append(src_path.name)
@@ -299,6 +329,7 @@ def main() -> None:
     print("Done.")
     if failures:
         print(f"{len(failures)} file(s) failed: {', '.join(failures)}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

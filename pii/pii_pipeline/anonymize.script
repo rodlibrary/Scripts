@@ -148,6 +148,10 @@ EOF
 # ---------------------------------------------------------------------------
 
 # Run the anonymization pipeline against the analyze phase's results
+# One thread per worker: the workers already use every CPU of the job, and extra
+# Tesseract/math threads would only compete with them.
+export OMP_THREAD_LIMIT=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+
 python anonymize_pipeline.py \
     --input_dir "$INPUT_DIR" \
     --pii_results_csv "$PII_RESULTS_CSV" \

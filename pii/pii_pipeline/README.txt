@@ -202,9 +202,10 @@ them, but without the field policy.
 
 RESOURCES
 ---------
-All four jobs ask for 16 CPUs and 24 hours, and run one worker process per
-CPU. Each worker loads its own spaCy model (about 2 GB of memory), so if a
-job is killed for memory, request more when submitting:
+All four jobs ask for 16 CPUs and 24 hours, and run up to one worker
+process per CPU (never more than there are files or export chunks). Each worker
+loads its own spaCy model (about 2 GB of memory). If memory runs out, the job
+stops with "a worker process was killed"; request more when submitting:
   sbatch --mem=48G iq_analyze.script
 Fewer CPUs need less memory: sbatch --cpus-per-task=8 --mem=24G analyze.script
 To see why a job stopped: sacct -j <job> --format=JobID,State,Elapsed,MaxRSS

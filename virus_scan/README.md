@@ -27,7 +27,7 @@ Uses Windows' built-in Defender scanner (`MpCmdRun.exe`) to scan a folder, then 
 | `-Path` | Folder to scan | The current folder |
 | `-OutputCsv` | Where to write the results | `.\DefenderScanResults.csv` |
 
-**Output:** a CSV with `ScanPath`, `DetectionTime`, `ThreatName`, `SeverityID`, `FilePath`, `ActionSuccess`, `AMRunningMode` and `ExitCode`.
+**Output:** a CSV with one row per detected file, or one row saying `No threats detected`. If the scan itself fails, the row says `SCAN FAILED OR THREATS FOUND`: don't treat the folder as clean. Nothing is quarantined or deleted. Columns: `ScanPath`, `DetectionTime`, `ThreatName`, `SeverityID`, `FilePath`, `ActionSuccess`, `AMRunningMode` and `ExitCode`.
 
 If PowerShell refuses to run the script, allow local scripts for this session first:
 

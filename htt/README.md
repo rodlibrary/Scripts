@@ -45,8 +45,9 @@ python htt.py "\path\to\files" -o "\path\to\files\results"
 | `-o`, `--output-dir` | Where to save the `.txt` files | `transcriptions` |
 | `--api-key` | Gemini key, if not set in `GEMINI_API_KEY` | — |
 | `--model` | Gemini model | `gemini-3.1-pro-preview` |
+| `--skip-existing` | Skip files already transcribed, to resume a run without paying twice | Off |
 
-**Output:** one `.txt` per input file, with the same base name.
+**Output:** one `.txt` per input file, with the same base name. If two files differ only in extension (`page01.jpg`, `page01.pdf`), the extension stays in the name (`page01.jpg.txt`). Every page of a multi-page TIFF is sent.
 
 ## generate_searchable_pdf.py
 

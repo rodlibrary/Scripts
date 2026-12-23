@@ -70,8 +70,8 @@ def load_credentials(path=CREDENTIALS_FILE):
     """Environment variables first, then the properties file."""
     user, pw = os.environ.get("ARCHIVEIT_USER"), os.environ.get("ARCHIVEIT_PASS")
     if not (user and pw) and os.path.exists(path):
-        cp = configparser.ConfigParser()
-        cp.read(path, encoding="utf-8")
+        cp = configparser.RawConfigParser()      # Raw: a % in the password is just a %
+        cp.read(path, encoding="utf-8-sig")      # -sig: Notepad may add a byte-order mark
         sec = cp["credentials"] if cp.has_section("credentials") else {}
         user = user or sec.get("username", "").strip()
         pw = pw or sec.get("password", "").strip()

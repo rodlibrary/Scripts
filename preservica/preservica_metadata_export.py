@@ -136,6 +136,9 @@ def with_retry(fn, *args, attempts=4, **kwargs):
             time.sleep(wait)
 
 
+INCOMPLETE = set()   # records written with part of their metadata missing
+
+
 def build_row(client, entity, schema_filter):
     full = with_retry(client.entity, entity.entity_type, entity.reference)
 
@@ -154,6 +157,7 @@ def build_row(client, entity, schema_filter):
         row["identifiers"] = MULTI_VALUE_SEP.join(f"{t}={v}" for t, v in sorted(ids))
     except Exception as exc:
         log.warning("Identifiers failed for %s: %s", full.reference, exc)
+        INCOMPLETE.add(full.reference)
         row["identifiers"] = ""
 
     schemas = []
@@ -165,6 +169,7 @@ def build_row(client, entity, schema_filter):
             xml_text = with_retry(client.metadata, url)
         except Exception as exc:
             log.warning("Metadata fetch failed for %s (%s): %s", full.reference, schema, exc)
+            INCOMPLETE.add(full.reference)
             continue
         for col, values in flatten_xml(xml_text).items():
             existing = row.get(col)
@@ -286,7 +291,10 @@ def main():
 
     log.info("Wrote %d rows, %d columns to %s (%d failures)",
              len(rows), len(columns), out_path, failures)
-    return 1 if failures else 0
+    if INCOMPLETE:
+        log.error("%d row(s) are missing metadata that couldn't be fetched: %s",
+                  len(INCOMPLETE), ", ".join(sorted(INCOMPLETE)[:20]))
+    return 1 if failures or INCOMPLETE else 0
 
 
 if __name__ == "__main__":
