@@ -123,7 +123,7 @@ python gemini_ocr_pdf.py --input "\path\to\pdfs" --output "\path\to\searchable_p
 |---|---|---|
 | `--input` | Folder of PDFs | — |
 | `--output` | Where to save the searchable PDFs | — |
-| `--model` | Gemini model | `gemini-2.5-flash` |
+| `--model` | Gemini model | `gemini-3.8-flash` |
 | `--dpi` | Resolution of the page images sent to Gemini | `200` |
 | `--skip-existing` | Skip PDFs already in the output folder | Off |
 | `--api-key` | Key, if not set in `GEMINI_API_KEY` | — |

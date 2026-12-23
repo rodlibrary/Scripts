@@ -14,7 +14,7 @@ PDF_EXTENSIONS = {".pdf"}
 # gemini-3.1-pro-preview is currently Google's most advanced multimodal
 # reasoning model available via the public API, and the best choice for
 # detailed/messy handwriting. gemini-2.5-pro has been retired for new
-# API keys. Pass --model gemini-3.5-flash for a faster, cheaper GA option
+# API keys. Pass --model gemini-3.8-flash for a faster, cheaper GA option
 # (still quite strong, just less careful on hard handwriting).
 DEFAULT_MODEL = "gemini-3.1-pro-preview"
 
@@ -173,7 +173,7 @@ def main():
         default=DEFAULT_MODEL,
         help=(
             f"Gemini model to use (default: '{DEFAULT_MODEL}', the most accurate "
-            "current option for handwriting). Use 'gemini-3.5-flash' for a faster, "
+            "current option for handwriting). Use 'gemini-3.8-flash' for a faster, "
             "cheaper GA alternative."
         ),
     )

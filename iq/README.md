@@ -9,7 +9,6 @@ Tools for constituent-correspondence exports from Intranet Quorum and other Sena
 | [`generate_scdif.py`](generate_scdif.py) | Generates synthetic SCDIF files (no real data) for testing imports and the pipelines above | Local or HPC (Python 3.8+, no packages) |
 | [`validate_scdif.py`](validate_scdif.py) | Checks `generate_scdif.py` output: row and field counts, unique IDs, links between record types | Local or HPC (Python 3, no packages) |
 | [`scdif_sample_150k.zip`](scdif_sample_150k.zip) | Ready-made synthetic sample (~150,000 rows, all 35 record types) | — |
-| [`pii/`](pii/) | Older copies of the IQ PII files. Use `../pii/pii_pipeline/` instead (see below) | — |
 
 **Exports contain personal information.** Keep originals and working files off OneDrive and other synced folders, and redact before loading anything anywhere shared (see [`../pii/pii_pipeline`](../pii/pii_pipeline/)).
 
@@ -158,6 +157,6 @@ python3 validate_scdif.py --data-dir ./scdif_data --policy ../pii/pii_pipeline/i
 
 ---
 
-## pii/
+## Redacting exports
 
-`iq_field_policy.csv`, `iq_policy.py`, `iq_analyze_pipeline.py`, `iq_anonymize_pipeline.py` and their `.script` files are the IQ branch of the PII pipeline. They are **older copies** of the files in [`../pii/pii_pipeline/`](../pii/pii_pipeline/): the `.script` files here still point at another user's folders. They also won't run from here on their own, because they need `analyze_pipeline.py` and `anonymize_pipeline.py` in the same folder. Use the complete set in `pii/pii_pipeline/`, following [its README](../pii/pii_pipeline/README.txt).
+To find and redact personal information in an export, use the IQ branch of the PII pipeline in [`../pii/pii_pipeline/`](../pii/pii_pipeline/) (see [its README](../pii/pii_pipeline/README.txt)).

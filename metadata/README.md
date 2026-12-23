@@ -172,4 +172,4 @@ $env:GEMINI_API_KEY="your_api_key_here"
 python summarize_docs_gemini.py "\path\to\documents" -o summaries.csv
 ```
 
-Options: `--recursive`, `--model` (default `gemini-2.5-flash`), `--api-key`. See [`../htt`](../htt/README.md#set-up-a-gemini-api-key-once) for getting a key.
+Options: `--recursive`, `--model` (default `gemini-3.8-flash`), `--api-key`. See [`../htt`](../htt/README.md#set-up-a-gemini-api-key-once) for getting a key.
