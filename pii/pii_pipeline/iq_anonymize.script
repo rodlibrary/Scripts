@@ -183,6 +183,10 @@ python iq_policy.py check "$POLICY"
 # ---------------------------------------------------------------------------
 
 # Run the IQ anonymization pipeline against the IQ analysis results
+# One thread per worker: the workers already use every CPU of the job, and extra
+# Tesseract/math threads would only compete with them.
+export OMP_THREAD_LIMIT=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+
 python iq_anonymize_pipeline.py \
     --policy "$POLICY" \
     --input_dir "$INPUT_DIR" \

@@ -16,7 +16,8 @@ table column). Reviewers set the `action` column to REDACT or KEEP (default REDA
 so nothing slips through if a row is skipped).
 
 Also written next to the CSV:
-  <name>_settings.json   OCR/structured settings, read by anonymize.py
+  <name>_settings.json   OCR/structured settings and the list of files analyzed,
+                         read by anonymize.py
   <name>_warnings.txt    content that could not be fully analyzed
   <name>_ocr_cache/      OCR results reused by anonymize.py (contains document text;
                          delete it once the job is done)
@@ -115,9 +116,9 @@ def main():
     struct = StructuredSettings(enabled=not args.no_structured, strategy=args.structured_strategy,
                                 sample_rows=args.structured_sample,
                                 min_match_ratio=args.structured_min_ratio)
-    sidecar(out_path, "_settings.json").write_text(json.dumps(
-        {"language": args.language, "ocr": ocr.to_dict(), "structured": struct.to_dict()},
-        indent=2), encoding="utf-8")
+    settings = {"language": args.language, "ocr": ocr.to_dict(), "structured": struct.to_dict()}
+    sidecar(out_path, "_settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    analyzed = {}  # file -> SHA-256 of every file analyzed, including those with no findings
 
     analyzer = AnalyzerEngine()
     supported = analyzer.get_supported_entities(args.language)
@@ -152,6 +153,7 @@ def main():
             continue
         warnings += [f"{rel}: {w}" for w in doc.warnings]
         digest = sha256_file(path)
+        analyzed[rel] = digest
         n_before = len(rows)
 
         # ---- column-level findings (Presidio Structured) ----------------
@@ -228,6 +230,9 @@ def main():
         w = csv.DictWriter(f, fieldnames=REVIEW_COLUMNS)
         w.writeheader()
         w.writerows(rows)
+
+    settings["analyzed_files"] = analyzed
+    sidecar(out_path, "_settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
     if skipped:
         print(f"\nSkipped {len(skipped)} unsupported file(s): " + ", ".join(skipped))

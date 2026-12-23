@@ -4,7 +4,8 @@ Batch OCR PDFs in a directory using ocrmypdf.
 
 For every .pdf file in the input directory, this creates a searchable
 copy named "<original_name>_ocr.pdf" in the output directory (defaults
-to the same directory as the input).
+to the same directory as the input). With --recursive, subfolders are
+mirrored in the output directory.
 
 Requirements:
     pip install ocrmypdf --break-system-packages
@@ -32,15 +33,19 @@ except ImportError:
     )
     sys.exit(1)
 
-logging.basicConfig(level=logging.INFO, format="%(message)s")
+# Libraries used by OCRmyPDF log a lot at INFO level, so only this script does.
+logging.basicConfig(level=logging.WARNING, format="%(message)s")
 logger = logging.getLogger("ocr_pdfs")
+logger.setLevel(logging.INFO)
 
 
 def find_pdfs(input_dir: Path, recursive: bool) -> list[Path]:
     """Return all PDF files in input_dir, skipping any already-OCR'd output."""
-    pattern = "**/*.pdf" if recursive else "*.pdf"
+    pattern = "**/*" if recursive else "*"
     pdfs = []
     for path in sorted(input_dir.glob(pattern)):
+        if path.suffix.lower() != ".pdf" or not path.is_file():
+            continue
         if path.stem.endswith("_ocr"):
             continue  # don't re-process files we already generated
         pdfs.append(path)
@@ -49,16 +54,17 @@ def find_pdfs(input_dir: Path, recursive: bool) -> list[Path]:
 
 def ocr_file(
     src: Path,
-    output_dir: Path,
+    dest_dir: Path,
     language: str,
     force: bool,
     skip_text: bool,
 ) -> bool:
     """Run OCR on a single PDF. Returns True on success."""
-    dest = output_dir / f"{src.stem}_ocr.pdf"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{src.stem}_ocr.pdf"
 
     if dest.exists() and not force:
-        logger.info(f"SKIP (already exists): {dest.name}")
+        logger.info(f"SKIP (already exists): {dest}")
         return True
 
     logger.info(f"Processing: {src.name} -> {dest.name}")
@@ -123,6 +129,8 @@ def main():
         help="Leave pages that already have text alone; only OCR image-only pages",
     )
     args = parser.parse_args()
+    if args.force and args.skip_text:
+        parser.error("use --force or --skip-text, not both")
 
     if not args.input_dir.is_dir():
         logger.error(f"Not a directory: {args.input_dir}")
@@ -140,10 +148,15 @@ def main():
 
     successes = 0
     for pdf in pdfs:
-        if ocr_file(pdf, output_dir, args.language, args.force, args.skip_text):
+        # Mirror the input's subfolders, so same-named PDFs in different folders
+        # each get their own copy.
+        dest_dir = output_dir / pdf.relative_to(args.input_dir).parent
+        if ocr_file(pdf, dest_dir, args.language, args.force, args.skip_text):
             successes += 1
 
     logger.info(f"\nFinished: {successes}/{len(pdfs)} file(s) processed successfully.")
+    if successes < len(pdfs):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

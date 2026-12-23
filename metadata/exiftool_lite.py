@@ -30,9 +30,7 @@ By default, like ExifTool, a backup of the original file is kept
 to skip that.
 """
 
-import argparse
 import csv
-import io
 import json
 import os
 import re
@@ -46,7 +44,7 @@ if hasattr(signal, "SIGPIPE"):
 
 try:
     import piexif
-    from piexif import helper as piexif_helper
+    import piexif.helper
 except ImportError:
     print("Missing dependency 'piexif'. Install with: pip install piexif", file=sys.stderr)
     sys.exit(1)
@@ -63,7 +61,19 @@ except ImportError:
 # Tag registry: build a friendly-name <-> (ifd, tag_id) lookup from piexif
 # --------------------------------------------------------------------------
 
-IFD_NAMES = ("0th", "Exif", "GPS", "1st", "Interop")
+# Exif comes first: tags such as ExposureTime are listed under both, and belong there.
+IFD_NAMES = ("Exif", "0th", "GPS", "1st", "Interop")
+TYPE_NAMES = {code: name for name, code in vars(piexif.TYPES).items() if not name.startswith("_")}
+
+# Tags that describe how this particular file is laid out, never copied to another.
+STRUCTURAL_TAGS = {
+    "NewSubfileType", "SubfileType", "ImageWidth", "ImageLength", "BitsPerSample", "Compression",
+    "PhotometricInterpretation", "FillOrder", "StripOffsets", "SamplesPerPixel", "RowsPerStrip",
+    "StripByteCounts", "PlanarConfiguration", "Predictor", "ColorMap", "TileWidth", "TileLength",
+    "TileOffsets", "TileByteCounts", "SubIFDs", "ExtraSamples", "SampleFormat", "JPEGTables",
+    "YCbCrSubSampling", "ExifTag", "GPSTag", "InteroperabilityTag", "JPEGInterchangeFormat",
+    "JPEGInterchangeFormatLength",
+}
 
 class TagRegistry:
     """Maps friendly tag names (e.g. 'Artist', 'DateTimeOriginal') to their
@@ -81,6 +91,7 @@ class TagRegistry:
 
     def resolve(self, name, preferred_ifd=None):
         """Return the (ifd, tag_id) for a tag name, or None."""
+        name = ALIASES.get(name, name)
         locs = self.name_to_loc.get(name)
         if not locs:
             return None
@@ -94,7 +105,9 @@ class TagRegistry:
         return sorted(self.name_to_loc.keys())
 
     def tag_type(self, ifd, tag_id):
-        return piexif.TAGS[ifd][tag_id]["type"]
+        """The tag's type as a name ('Ascii', 'Rational', ...); piexif stores a number."""
+        code = piexif.TAGS.get(ifd, {}).get(tag_id, {}).get("type")
+        return TYPE_NAMES.get(code, code)
 
 
 REGISTRY = TagRegistry()
@@ -150,6 +163,10 @@ def decimal_to_dms(decimal_deg):
     minutes_full = (decimal_deg - degrees) * 60
     minutes = int(minutes_full)
     seconds = round((minutes_full - minutes) * 60 * 100)
+    if seconds >= 6000:          # 59.999" rounds up to the next minute
+        seconds, minutes = 0, minutes + 1
+    if minutes >= 60:
+        minutes, degrees = 0, degrees + 1
     dms = ((degrees, 1), (minutes, 1), (seconds, 100))
     return dms, negative
 
@@ -158,7 +175,7 @@ def encode_value_for_tag(ifd, tag_id, raw_value):
     """Convert a user-supplied string into the correct python type for piexif."""
     tag_type = REGISTRY.tag_type(ifd, tag_id)
     if tag_type == "Ascii":
-        return raw_value.encode("utf-8") + b"\x00" if not isinstance(raw_value, bytes) else raw_value
+        return raw_value.encode("utf-8") if not isinstance(raw_value, bytes) else raw_value  # piexif ends it
     if tag_type in ("Byte", "Short", "Long", "SShort", "SLong"):
         return int(raw_value)
     if tag_type == "Rational":
@@ -166,7 +183,8 @@ def encode_value_for_tag(ifd, tag_id, raw_value):
     if tag_type == "SRational":
         return _to_rational(raw_value)
     if tag_type == "Undefined":
-        # Undefined fields (e.g. UserComment) - store as UTF-8 with piexif helper if possible
+        if ifd == "Exif" and tag_id == piexif.ExifIFD.UserComment and isinstance(raw_value, str):
+            return piexif.helper.UserComment.dump(raw_value, encoding="unicode")
         return raw_value.encode("utf-8") if isinstance(raw_value, str) else raw_value
     # Fallback: try ascii
     return raw_value.encode("utf-8") if isinstance(raw_value, str) else raw_value
@@ -181,6 +199,11 @@ def decode_value_for_display(ifd, tag_id, value):
             f = _rational_to_float(value)
             return f
         return value
+    if ifd == "Exif" and tag_id == piexif.ExifIFD.UserComment and isinstance(value, bytes):
+        try:
+            return piexif.helper.UserComment.load(value)
+        except ValueError:
+            pass
     if isinstance(value, bytes):
         try:
             return value.decode("utf-8", errors="replace").strip("\x00")
@@ -257,7 +280,8 @@ def write_xmp_to_jpeg_bytes(data, xmp_xml):
     return bytes(out)
 
 
-def strip_xmp_from_jpeg_bytes(data):
+def strip_metadata_from_jpeg_bytes(data):
+    """Drop EXIF and XMP (APP1), IPTC/Photoshop (APP13) and comment segments."""
     if not data.startswith(b"\xff\xd8"):
         return data
     out = bytearray(data[:2])
@@ -275,7 +299,7 @@ def strip_xmp_from_jpeg_bytes(data):
             continue
         seg_len = (data[i + 2] << 8) + data[i + 3]
         segment_full = data[i:i + 2 + seg_len]
-        if marker == 0xE1 and segment_full[4:4 + len(XMP_APP1_HEADER)] == XMP_APP1_HEADER:
+        if marker in (0xE1, 0xED, 0xFE):
             pass  # drop it
         else:
             out += segment_full
@@ -404,6 +428,7 @@ class MetadataFile:
         return out
 
     def get_tag(self, name):
+        name = ALIASES.get(name, name)
         exif = self.read_exif()
         if name in exif:
             return exif[name]
@@ -416,7 +441,11 @@ class MetadataFile:
     # ---- writing ----
 
     def set_tags(self, tag_values, backup=True):
-        """tag_values: dict of {name: value_str_or_None}. None means delete."""
+        """tag_values: dict of {name: value_str_or_None}. None means delete.
+        Nothing is written if any tag name is unknown."""
+        unknown = [n for n in tag_values if not REGISTRY.resolve(n)]
+        if unknown:
+            raise ValueError(f"unknown tag(s): {', '.join(unknown)} (see -list)")
         if self.ext in (".jpg", ".jpeg", ".tif", ".tiff"):
             self._set_exif_tags(tag_values, backup=backup)
         elif self.ext == ".png":
@@ -425,10 +454,55 @@ class MetadataFile:
             raise ValueError(f"Writing metadata not supported for {self.ext} files")
 
     def _load_exif_dict(self):
+        # An error here must stop the edit: carrying on with an empty dictionary
+        # would erase whatever EXIF the file has.
+        return piexif.load(self.path)
+
+    def copy_exif_from(self, source, backup=True):
+        """Copy source's EXIF into this file, keeping values in their stored form.
+        Returns the number of tags copied."""
+        if self.ext not in (".jpg", ".jpeg", ".tif", ".tiff") or source.ext not in (
+                ".jpg", ".jpeg", ".tif", ".tiff"):
+            raise ValueError("-TagsFromFile works between JPEG and TIFF files only")
+        src, dst = source._load_exif_dict(), self._load_exif_dict()
+        copied = 0
+        for ifd in ("0th", "Exif", "GPS"):
+            for tag_id, value in src.get(ifd, {}).items():
+                name = REGISTRY.loc_to_name.get((ifd, tag_id))
+                if name and name not in STRUCTURAL_TAGS:
+                    dst.setdefault(ifd, {})[tag_id] = value
+                    copied += 1
+        self._write_exif_bytes(piexif.dump(dst), backup=backup)
+        return copied
+
+    def _open_single_page(self):
+        """Open a TIFF/PNG for rewriting. Pillow would save only the first page of
+        a multi-page file, so those are refused rather than cut down."""
+        img = Image.open(self.path)
+        if getattr(img, "n_frames", 1) > 1:
+            img.close()
+            raise ValueError("multi-page or animated file: rewriting it here would drop every "
+                             "page but the first. Use the real ExifTool for this file")
+        img.load()
+        return img
+
+    def _save_image(self, img, **extra):
+        """Rewrite the file through a temporary copy, keeping its resolution, color
+        profile and compression."""
+        for key in ("dpi", "icc_profile", "transparency"):
+            if img.info.get(key) is not None:
+                extra.setdefault(key, img.info[key])
+        fmt = "PNG" if self.ext == ".png" else "TIFF"
+        if fmt == "TIFF":
+            extra.setdefault("compression", img.info.get("compression"))
+        tmp = self.path + ".partial"
         try:
-            return piexif.load(self.path)
-        except Exception:
-            return {"0th": {}, "Exif": {}, "GPS": {}, "1st": {}, "thumbnail": None}
+            img.save(tmp, fmt, **extra)
+            img.close()
+            os.replace(tmp, self.path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
     def _set_exif_tags(self, tag_values, backup=True):
         exif_dict = self._load_exif_dict()
@@ -436,11 +510,7 @@ class MetadataFile:
             if name in ("GPSLatitude", "GPSLongitude") and raw_value is not None:
                 self._apply_gps(exif_dict, name, raw_value)
                 continue
-            loc = REGISTRY.resolve(name)
-            if not loc:
-                print(f"Warning: unknown tag '{name}', skipping", file=sys.stderr)
-                continue
-            ifd, tag_id = loc
+            ifd, tag_id = REGISTRY.resolve(name)
             if raw_value is None:
                 exif_dict.get(ifd, {}).pop(tag_id, None)
             else:
@@ -461,28 +531,23 @@ class MetadataFile:
             gps[piexif.GPSIFD.GPSLongitudeRef] = "W" if negative else "E"
 
     def _write_exif_bytes(self, exif_bytes, backup=True):
+        tiff = self._open_single_page() if self.ext in (".tif", ".tiff") else None
         if backup:
             backup_path = self.path + "_original"
             if not os.path.exists(backup_path):
                 with open(self.path, "rb") as src, open(backup_path, "wb") as dst:
                     dst.write(src.read())
-        if self.ext in (".tif", ".tiff"):
+        if tiff is not None:
             # piexif.insert() only supports JPEG/WEBP; use Pillow for TIFF
-            img = Image.open(self.path)
-            img.load()
-            img.save(self.path, exif=exif_bytes)
+            self._save_image(tiff, exif=exif_bytes)
         else:
             piexif.insert(exif_bytes, self.path)
 
     def _set_png_exif_tags(self, tag_values, backup=True):
-        img = Image.open(self.path)
+        img = self._open_single_page()
         exif = img.getexif()
         for name, raw_value in tag_values.items():
-            loc = REGISTRY.resolve(name, preferred_ifd="0th") or REGISTRY.resolve(name, preferred_ifd="Exif")
-            if not loc:
-                print(f"Warning: unknown tag '{name}', skipping", file=sys.stderr)
-                continue
-            _, tag_id = loc
+            _, tag_id = REGISTRY.resolve(name, preferred_ifd="0th")
             if raw_value is None:
                 if tag_id in exif:
                     del exif[tag_id]
@@ -493,7 +558,7 @@ class MetadataFile:
             if not os.path.exists(backup_path):
                 with open(self.path, "rb") as src, open(backup_path, "wb") as dst:
                     dst.write(src.read())
-        img.save(self.path, exif=exif)
+        self._save_image(img, exif=exif)
 
     def set_xmp_raw(self, xmp_xml, backup=True):
         if self.ext not in (".jpg", ".jpeg"):
@@ -510,7 +575,9 @@ class MetadataFile:
             f.write(new_data)
 
     def strip_all(self, backup=True):
-        """Remove EXIF, IPTC, XMP metadata entirely."""
+        """Remove EXIF, IPTC, XMP metadata and comments entirely. The color profile
+        and resolution stay, because they affect how the image looks."""
+        img = self._open_single_page() if self.ext in (".tif", ".tiff", ".png") else None
         if backup:
             backup_path = self.path + "_original"
             if not os.path.exists(backup_path):
@@ -519,22 +586,19 @@ class MetadataFile:
         if self.ext in (".jpg", ".jpeg"):
             with open(self.path, "rb") as f:
                 data = f.read()
-            try:
-                piexif.remove(self.path)
-                with open(self.path, "rb") as f:
-                    data = f.read()
-            except Exception:
-                pass
-            data = strip_xmp_from_jpeg_bytes(data)
+            data = strip_metadata_from_jpeg_bytes(data)
             with open(self.path, "wb") as f:
                 f.write(data)
-        elif self.ext in (".tif", ".tiff", ".png"):
+        elif img is not None:
             # Re-save pixel data into a fresh image with no metadata carried over
-            img = Image.open(self.path)
-            img.load()
             clean = Image.new(img.mode, img.size)
+            if img.mode in ("P", "PA"):
+                clean.putpalette(img.getpalette())     # else every color would turn black
             clean.paste(img)
-            clean.save(self.path)
+            clean.info = {k: v for k, v in img.info.items()
+                          if k in ("dpi", "icc_profile", "transparency", "compression")}
+            img.close()
+            self._save_image(clean)
         else:
             raise ValueError(f"Stripping metadata not supported for {self.ext} files")
 
@@ -651,24 +715,51 @@ def parse_args(argv):
     return read_tags, write_tags, files, options
 
 
-def print_metadata(all_meta, name, use_json, use_csv, group):
-    if use_json:
-        print(json.dumps({name: all_meta}, indent=2, default=str))
+def print_all(results, options):
+    """Print {file: metadata}: one JSON document or one CSV table for all files."""
+    if options["json"]:
+        print(json.dumps(results, indent=2, default=str))
         return
-    if use_csv:
-        writer = csv.writer(sys.stdout)
-        flat = {}
-        for grp, fields in all_meta.items():
-            for k, v in fields.items():
-                flat[f"{grp}:{k}" if group else k] = v
-        writer.writerow(["SourceFile"] + list(flat.keys()))
-        writer.writerow([name] + list(flat.values()))
+    if options["csv"]:
+        rows, columns = [], {"SourceFile": None}
+        for name, all_meta in results.items():
+            flat = {"SourceFile": name}
+            for grp, fields in all_meta.items():
+                for k, v in fields.items():
+                    flat[f"{grp}:{k}" if options["group"] else k] = v
+            columns.update(dict.fromkeys(flat))
+            rows.append(flat)
+        writer = csv.DictWriter(sys.stdout, fieldnames=list(columns), restval="", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
         return
+    for name, all_meta in results.items():
+        print_metadata(all_meta, name, options["group"])
+
+
+def print_metadata(all_meta, name, group):
     print(f"======== {name}")
     for grp, fields in all_meta.items():
         for k, v in fields.items():
             label = f"[{grp}] {k}" if group else k
             print(f"{label:35s}: {v}")
+
+
+def edit_files(targets, edit):
+    """Run edit(MetadataFile) on every target; one bad file doesn't stop the rest.
+    Returns the exit status: 1 if any file failed."""
+    failed = 0
+    for target in targets:
+        if not os.path.isfile(target):
+            print(f"Error: File not found - {target}", file=sys.stderr)
+            failed += 1
+            continue
+        try:
+            print(edit(MetadataFile(target)))
+        except Exception as exc:
+            print(f"Error: {target} was not changed: {exc}", file=sys.stderr)
+            failed += 1
+    return 1 if failed else 0
 
 
 def main():
@@ -694,59 +785,41 @@ def main():
 
     if options["tags_from_file"]:
         src = MetadataFile(options["tags_from_file"])
-        src_exif = src.read_exif()
-        str_tags = {}
-        for k, v in src_exif.items():
-            if k in ("GPSLatitude", "GPSLongitude"):
-                continue  # raw DMS tuples; handled via the Decimal aliases below
-            if k == "GPSLatitudeDecimal":
-                str_tags["GPSLatitude"] = str(v)
-                continue
-            if k == "GPSLongitudeDecimal":
-                str_tags["GPSLongitude"] = str(v)
-                continue
-            str_tags[k] = v if isinstance(v, str) else str(v)
-        for target in file_list:
-            mf = MetadataFile(target)
-            mf.set_tags(str_tags, backup=backup)
-            print(f"Copied {len(str_tags)} tags from {options['tags_from_file']} to {target}")
-        return
+        if not os.path.isfile(src.path):
+            sys.exit(f"Error: File not found - {src.path}")
+        return edit_files(file_list, lambda mf: f"Copied {mf.copy_exif_from(src, backup=backup)} tags "
+                                                f"from {src.path} to {mf.path}")
 
     if options["all_delete"]:
-        for target in file_list:
-            if not os.path.isfile(target):
-                print(f"Error: File not found - {target}", file=sys.stderr)
-                continue
-            mf = MetadataFile(target)
+        def strip(mf):
             mf.strip_all(backup=backup)
-            print(f"    1 image files updated ({target}, all metadata removed)")
-        return
+            return f"    1 image files updated ({mf.path}, all metadata removed)"
+        return edit_files(file_list, strip)
 
     if write_tags:
-        for target in file_list:
-            if not os.path.isfile(target):
-                print(f"Error: File not found - {target}", file=sys.stderr)
-                continue
-            mf = MetadataFile(target)
+        def write(mf):
             mf.set_tags(write_tags, backup=backup)
-            print(f"    1 image files updated ({target})")
-        return
+            return f"    1 image files updated ({mf.path})"
+        return edit_files(file_list, write)
 
     # read mode
+    results, missing = {}, 0
     for target in file_list:
         if not os.path.isfile(target):
             print(f"Error: File not found - {target}", file=sys.stderr)
+            missing += 1
             continue
         mf = MetadataFile(target)
         if read_tags:
             flat = {}
             for tag in read_tags:
                 flat[tag] = mf.get_tag(tag)
-            print_metadata({"Selected": flat}, target, options["json"], options["csv"], options["group"])
+            results[target] = {"Selected": flat}
         else:
-            all_meta = mf.read_all()
-            print_metadata(all_meta, target, options["json"], options["csv"], options["group"])
+            results[target] = mf.read_all()
+    print_all(results, options)
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

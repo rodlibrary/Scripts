@@ -5,8 +5,8 @@
 #SBATCH --cpus-per-task 6           # The number of processes for this code
 #SBATCH -t 24:00:00                 # Job allocation time (maximum runtime)
 #SBATCH --no-requeue                # What to do if this fails, in this case just drops
-#SBATCH -o ocrmypdf.out             # standard output
-#SBATCH -e ocrmypdf.err             # standard error
+#SBATCH -o ocrmypdf_%A_%a.out       # standard output (one file per array task)
+#SBATCH -e ocrmypdf_%A_%a.err       # standard error
 
 
 # =========================================================
@@ -17,10 +17,10 @@
 #   1. Edit INPUT_DIR and OUTPUT_DIR below (or export them
 #      before submitting, see notes at bottom).
 #   2. Find out how many PDFs you have:
-#        ls "$INPUT_DIR"/*.pdf | wc -l
+#        find "$INPUT_DIR" -maxdepth 1 -type f -iname "*.pdf" | wc -l
 #   3. Submit with an array range matching that count, e.g.
 #      for 37 files:
-#        sbatch --array=0-36 ocr_pdfs.slurm
+#        sbatch --array=0-36 ocr_pdfs.script
 #
 # Each array task OCRs exactly one PDF, so jobs run in
 # parallel across the cluster instead of looping serially.
@@ -79,7 +79,13 @@ OUTPUT_FILE="$OUTPUT_DIR/$BASENAME"
 
 echo "[$(date)] Task $TASK_ID: OCR'ing $INPUT_FILE -> $OUTPUT_FILE"
 
-ocrmypdf $OCRMYPDF_OPTS "$INPUT_FILE" "$OUTPUT_FILE" \
-    > "$LOG_DIR/${BASENAME%.pdf}.log" 2>&1
+# --jobs: use the CPUs SLURM gave this task, not every CPU in the node.
+LOG_FILE="$LOG_DIR/${BASENAME%.*}.log"
+if ! ocrmypdf --jobs "${SLURM_CPUS_PER_TASK:-1}" $OCRMYPDF_OPTS "$INPUT_FILE" "$OUTPUT_FILE" \
+    > "$LOG_FILE" 2>&1; then
+    echo "[$(date)] Task $TASK_ID: FAILED on $INPUT_FILE. See $LOG_FILE:" >&2
+    tail -n 5 "$LOG_FILE" >&2
+    exit 1
+fi
 
 echo "[$(date)] Task $TASK_ID: done."

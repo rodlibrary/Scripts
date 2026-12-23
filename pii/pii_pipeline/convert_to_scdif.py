@@ -295,6 +295,9 @@ class Mapping:
                       if i not in used]
         self.checks = [(i, n, validator_for(n)) for i, n in enumerate(self.std or [])
                        if i in used and validator_for(n)]
+        if self.std is None:
+            self.notes.insert(0, f"  ({rt} is not a standard SCDIF record type: all its "
+                                 f"columns are kept as extra fields)")
 
     def build(self, values):
         """values -> (output row, None) or (None, reason)"""
@@ -307,9 +310,6 @@ class Mapping:
             return None, ("values don't fit their columns (likely shifted): "
                           + ", ".join(bad[:3]))
         return row, None
-        if self.std is None:
-            self.notes.insert(0, f"  ({rt} is not a standard SCDIF record type: all its "
-                                 f"columns are kept as extra fields)")
 
 
 _DATEISH = re.compile(r"^[0-9A-Za-z ,./:-]{4,25}$")
@@ -439,7 +439,7 @@ def convert(path, out_path, report_dir, encoding):
     print(f"  -> {out_path}")
     print(f"  report: {report_path}")
     if counts["rejected"]:
-        print(f"  WARNING: {counts["rejected"]:,} records or fragments were rejected and are NOT in the "
+        print(f"  WARNING: {counts['rejected']:,} records or fragments were rejected and are NOT in the "
               f"converted file: {rejected_path}")
     return True
 

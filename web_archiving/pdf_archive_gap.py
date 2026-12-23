@@ -60,7 +60,7 @@ Notes:
   * Archive-It lookup uses the public Wayback CDX endpoint for each collection, so only
     public collections are visible. Private collections need a WASAPI/partner export instead.
 """
-import argparse, csv, gzip, json, os, re, sys, time, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+import argparse, csv, gzip, io, json, os, re, sys, time, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from collections import deque
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
@@ -72,10 +72,28 @@ TS_FMT = "%Y-%m-%d %H:%M:%S"
 
 
 # ---------------------------------------------------------------- helpers
+def open_text(path, mode="r"):
+    """Open a state file as UTF-8 whatever the system's default (Windows uses cp1252,
+    which can't hold every address). Reads older files written as cp1252 too."""
+    if mode != "r": return open(path, mode, newline="", encoding="utf-8")
+    with open(path, "rb") as f: raw = f.read()
+    try: text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError: text = raw.decode("cp1252", errors="replace")
+    return io.StringIO(text, newline="")
+
+
+def ascii_url(url):
+    """Percent-encode spaces and non-ASCII characters, which urllib can't request."""
+    p = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit((p.scheme, p.netloc,
+                                    urllib.parse.quote(p.path, safe="/-._~%!$&'()*+,;=:@"),
+                                    urllib.parse.quote(p.query, safe="/-._~%!$&'()*+,;=:@?[]"), ""))
+
+
 def fetch(url, timeout=30, retries=2):
     for attempt in range(retries + 1):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            req = urllib.request.Request(ascii_url(url), headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = r.read()
                 if r.headers.get("Content-Encoding") == "gzip" or url.endswith(".gz"):
@@ -132,16 +150,16 @@ def load_state(d):
     p = state_paths(d)
     seen, pdfs, queue = {}, {}, []
     if os.path.exists(p["log"]):
-        with open(p["log"], newline="") as f:
+        with open_text(p["log"]) as f:
             for r in csv.DictReader(f):
                 if r.get("status") == "ok" and r["crawled_at"] > seen.get(r["key"], ""):
                     seen[r["key"]] = r["crawled_at"]
     if os.path.exists(p["pdfs"]):
-        with open(p["pdfs"], newline="") as f:
+        with open_text(p["pdfs"]) as f:
             for r in csv.DictReader(f):
                 pdfs[r["pdf_url"]] = {"found_on": r.get("found_on_page", ""), "first_seen": r.get("first_seen", "")}
     if os.path.exists(p["queue"]):
-        with open(p["queue"]) as f:
+        with open_text(p["queue"]) as f:
             queue = [l.strip() for l in f if l.strip()]
     return seen, pdfs, queue
 
@@ -154,10 +172,10 @@ def save_state(d, pdfs, queue, done):
         if k not in keys and not done(k):
             keys.add(k); pending.append(u)
     tmp = p["queue"] + ".tmp"
-    with open(tmp, "w") as f: f.write("\n".join(pending) + ("\n" if pending else ""))
+    with open_text(tmp, "w") as f: f.write("\n".join(pending) + ("\n" if pending else ""))
     os.replace(tmp, p["queue"])
     tmp = p["pdfs"] + ".tmp"
-    with open(tmp, "w", newline="") as f:
+    with open_text(tmp, "w") as f:
         w = csv.writer(f); w.writerow(["pdf_url", "found_on_page", "first_seen"])
         for u, info in sorted(pdfs.items()): w.writerow([u, info["found_on"], info["first_seen"]])
     os.replace(tmp, p["pdfs"])
@@ -214,10 +232,11 @@ def crawl(outdir, max_pages, delay, recrawl_days, fresh):
         if is_pdf(s) and s not in pdfs: pdfs[s] = {"found_on": "sitemap", "first_seen": run_ts}
 
     new_log = not os.path.exists(p["log"])
-    log = open(p["log"], "a", newline="")
+    log = open_text(p["log"], "a")
     lw = csv.writer(log)
     if new_log: lw.writerow(["key", "url", "crawled_at", "status"])
 
+    queued = {normalize(u) for u in queue}      # so a page linked from everywhere is queued once
     this_run, failed, pages, skipped, interrupted = set(), [], 0, 0, False
     try:
         while queue and pages < max_pages:
@@ -246,7 +265,7 @@ def crawl(outdir, max_pages, delay, recrawl_days, fresh):
                         if absu not in pdfs: pdfs[absu] = {"found_on": final or url, "first_seen": run_ts}
                     else:
                         k = normalize(absu)
-                        if k not in this_run and not done(k): queue.append(absu)
+                        if k not in queued and not done(k): queued.add(k); queue.append(absu)
 
             if pages % 100 == 0:
                 log.flush(); save_state(outdir, pdfs, list(queue) + failed, done)

@@ -346,6 +346,7 @@ def crawl(args):
                 consecutive_failures = 0
                 host_failures[host] = 0
                 pages_crawled += 1
+                time.sleep(args.delay)      # after every fetch, including ones not parsed below
                 final_url = normalize(resp.url, args.ignore_query)
 
                 # Redirected off uni.edu (or to an excluded host)? Don't parse it.
@@ -397,8 +398,6 @@ def crawl(args):
                         f"total links found={len(found_pairs)}",
                         file=sys.stderr,
                     )
-
-                time.sleep(args.delay)
 
         except KeyboardInterrupt:
             print("\nInterrupted; results so far have been saved.", file=sys.stderr)

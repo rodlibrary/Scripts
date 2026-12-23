@@ -455,6 +455,9 @@ def scdif_records(path, encoding, stats):
     for lineno, text in read_lines(path, encoding, stats):
         if text.strip() == "":
             continue
+        if set(text.strip()) == {"*"}:
+            stats["separator_lines_skipped"] += 1     # "*****" lines some exports contain
+            continue
         first = text.split("\t", 1)[0].strip()
         if RECORD_TYPE_RE.match(first):
             if pending is not None:
@@ -828,7 +831,7 @@ def cmd_convert(args):
     for key in ("unknown_record_types", "rows_with_extra_fields"):
         if m.get(key):
             print(f"\n{key}: {m[key]}")
-    for key in ("lines_decoded_as_cp1252", "continuation_lines_joined",
+    for key in ("lines_decoded_as_cp1252", "separator_lines_skipped", "continuation_lines_joined",
                 "broken_lines_joined", "short_rows_padded", "header_rows_skipped",
                 "lines_before_first_record_skipped"):
         if m.get(key):

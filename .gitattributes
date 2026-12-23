@@ -1,0 +1,5 @@
+# SLURM rejects scripts with Windows line endings, so keep these as LF even in a
+# Windows checkout.
+*.script text eol=lf
+*.sh     text eol=lf
+*.slurm  text eol=lf

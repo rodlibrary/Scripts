@@ -16,18 +16,38 @@ INPUT_DIR="images"
 OUTPUT_DIR="outputs"
 mkdir -p "$OUTPUT_DIR"
 
+# One thread per Tesseract: the images are already spread over every CPU, and
+# Tesseract's own threads would only compete for them.
+export OMP_THREAD_LIMIT=1
+
 # Run as many instances of Tesseract as there are CPUs available
 # (Specify CPUs at the top of the job file)
-find "$INPUT_DIR" -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.tif" -o -iname "*.tiff" \) \
-| xargs -I {} -n 1 -P $SLURM_CPUS_PER_TASK bash -c '
-    img="$1"
-    outdir="$2"
-    base=$(basename "$img")
-    base="${base%.*}"
+# Subfolders of INPUT_DIR are mirrored in OUTPUT_DIR. If one image fails, the
+# rest still run, and the job is reported as failed at the end.
+# -print0 / -0 keep names with spaces, quotes or apostrophes intact.
+find "$INPUT_DIR" -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.tif" -o -iname "*.tiff" \) -print0 \
+| xargs -0 -r -n 1 -P "${SLURM_CPUS_PER_TASK:-1}" bash -c '
+    indir="$1"; outdir="$2"; img="$3"
+    rel="${img#"$indir"/}"
+    base="$outdir/${rel%.*}"
+    # scan1.jpg and scan1.tif would share one output name; keep the extension then
+    twins=0
+    for f in "${img%.*}".*; do
+        [ "${f%.*}" = "${img%.*}" ] || continue
+        case "${f,,}" in *.png|*.jpg|*.jpeg|*.tif|*.tiff) twins=$((twins + 1)) ;; esac
+    done
+    [ "$twins" -gt 1 ] && base="$outdir/$rel"
+    mkdir -p "$(dirname "$base")"
     # One OCR pass writes all four formats: .txt, .pdf, .hocr and ALTO .xml
-    tesseract "$img" "$outdir/$base" txt pdf hocr alto
-' _ {} "$OUTPUT_DIR"
+    if ! tesseract "$img" "$base" txt pdf hocr alto; then
+        echo "FAILED: $img" >&2
+        exit 1
+    fi
+' _ "$INPUT_DIR" "$OUTPUT_DIR"
+status=$?
+[ "$status" -eq 0 ] || echo "Some images failed; see the FAILED lines in Tesseract.err" >&2
 
 # Remove empty output/error files
-[ -s Tesseract.out ] || rm Tesseract.out
-[ -s Tesseract.err ] || rm Tesseract.err
+[ -s Tesseract.out ] || rm -f Tesseract.out
+[ -s Tesseract.err ] || rm -f Tesseract.err
+exit "$status"

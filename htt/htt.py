@@ -1,10 +1,11 @@
 import os
 import sys
 import argparse
+from collections import Counter
 from pathlib import Path
 from google import genai
 from google.genai import types
-from PIL import Image
+from PIL import Image, ImageSequence
 
 # Supported file extensions
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
@@ -23,7 +24,7 @@ PROMPT = (
     "If the document has multiple pages, transcribe every page in order, and "
     "separate each page's transcription with a line containing exactly: "
     "----- PAGE BREAK -----. "
-    "Do not add any introductory or concluding text-only output the transcription."
+    "Do not add any introductory or concluding text; output only the transcription."
 )
 
 
@@ -41,7 +42,12 @@ def get_client(api_key: str | None):
 def transcribe_image(client: genai.Client, model: str, image_path: Path) -> str | None:
     """Send a single image to Gemini and return the transcribed text."""
     try:
-        img = Image.open(image_path)
+        # Every page of a multi-page TIFF, not just the first one
+        with Image.open(image_path) as img:
+            if image_path.suffix.lower() in (".tif", ".tiff"):
+                pages = [frame.convert("RGB") for frame in ImageSequence.Iterator(img)]
+            else:
+                pages = [img.copy()]
     except Exception as e:
         print(f"  Error loading image '{image_path.name}': {e}")
         return None
@@ -49,7 +55,7 @@ def transcribe_image(client: genai.Client, model: str, image_path: Path) -> str 
     try:
         response = client.models.generate_content(
             model=model,
-            contents=[img, PROMPT],
+            contents=[*pages, PROMPT],
         )
         return response.text
     except Exception as e:
@@ -78,13 +84,15 @@ def transcribe_pdf(client: genai.Client, model: str, pdf_path: Path) -> str | No
         return None
 
 
-def process_directory(input_dir: str, output_dir: str, api_key: str | None, model: str):
+def process_directory(input_dir: str, output_dir: str, api_key: str | None, model: str,
+                      skip_existing: bool = False) -> bool:
+    """Transcribe every file. Returns True if all of them worked."""
     input_path = Path(input_dir)
     output_path = Path(output_dir)
 
     if not input_path.is_dir():
         print(f"Error: '{input_dir}' is not a valid directory.")
-        return
+        return False
 
     output_path.mkdir(parents=True, exist_ok=True)
 
@@ -96,15 +104,25 @@ def process_directory(input_dir: str, output_dir: str, api_key: str | None, mode
 
     if not all_files:
         print(f"No supported image or PDF files found in '{input_dir}'.")
-        return
+        return True
 
     client = get_client(api_key)
 
     print(f"Found {len(all_files)} file(s). Using model '{model}'. Starting transcription...\n")
 
+    # page01.jpg and page01.pdf would both become page01.txt; keep the
+    # extension in the name when that happens.
+    stems = Counter(f.stem.lower() for f in all_files)
+
     success_count = 0
     for file_path in all_files:
         suffix = file_path.suffix.lower()
+        base = file_path.stem if stems[file_path.stem.lower()] == 1 else file_path.name
+        out_file = output_path / f"{base}.txt"
+        if skip_existing and out_file.exists():
+            print(f"Skipping '{file_path.name}' (already transcribed)")
+            success_count += 1
+            continue
         print(f"Processing '{file_path.name}'...")
 
         if suffix in PDF_EXTENSIONS:
@@ -116,7 +134,6 @@ def process_directory(input_dir: str, output_dir: str, api_key: str | None, mode
             print(f"  Skipped '{file_path.name}' due to an error.\n")
             continue
 
-        out_file = output_path / f"{file_path.stem}.txt"
         try:
             out_file.write_text(text, encoding="utf-8")
             print(f"  Saved -> {out_file}\n")
@@ -125,6 +142,7 @@ def process_directory(input_dir: str, output_dir: str, api_key: str | None, mode
             print(f"  Error writing output file for '{file_path.name}': {e}\n")
 
     print(f"Done. {success_count}/{len(all_files)} file(s) transcribed successfully.")
+    return success_count == len(all_files)
 
 
 def main():
@@ -159,6 +177,12 @@ def main():
             "cheaper GA alternative."
         ),
     )
+    parser.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="Skip files that already have a .txt in the output directory (resume a run "
+             "without paying for finished files again).",
+    )
     args = parser.parse_args()
 
     api_key = args.api_key or os.environ.get("GEMINI_API_KEY")
@@ -169,7 +193,9 @@ def main():
         )
         sys.exit(1)
 
-    process_directory(args.input_dir, args.output_dir, api_key, args.model)
+    if not process_directory(args.input_dir, args.output_dir, api_key, args.model,
+                             args.skip_existing):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

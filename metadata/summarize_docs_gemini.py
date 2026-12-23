@@ -171,9 +171,25 @@ def main():
 
     client = genai.Client(api_key=api_key)
 
-    results = []
+    # Each row is written as soon as it's ready, so an interrupted run keeps the
+    # summaries already paid for. utf-8-sig lets Excel show accents correctly.
+    output_path = Path(args.output)
+    with output_path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=["filename", "summary"])
+        writer.writeheader()
+        failed = summarize_files(client, args, directory, files, writer, f)
+
+    print(f"\nDone. Wrote {len(files)} rows to {output_path} ({failed} failed)")
+    if failed:
+        sys.exit(1)
+
+
+def summarize_files(client, args, directory, files, writer, out_file) -> int:
+    """Write one CSV row per file. Returns the number of files that failed."""
+    failed = 0
     for i, path in enumerate(files, start=1):
         print(f"[{i}/{len(files)}] Processing: {path.name} ...", flush=True)
+        name = str(path.relative_to(directory)) if args.recursive else path.name
         try:
             text = extract_text(path)
             if not text.strip():
@@ -182,17 +198,12 @@ def main():
                 summary = summarize_with_gemini(client, args.model, text)
         except Exception as e:
             summary = f"ERROR: {e}"
+            failed += 1
             print(f"  -> Failed: {e}", file=sys.stderr)
 
-        results.append({"filename": path.name, "summary": summary})
-
-    output_path = Path(args.output)
-    with output_path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=["filename", "summary"])
-        writer.writeheader()
-        writer.writerows(results)
-
-    print(f"\nDone. Wrote {len(results)} summaries to {output_path}")
+        writer.writerow({"filename": name, "summary": summary})
+        out_file.flush()
+    return failed
 
 
 if __name__ == "__main__":

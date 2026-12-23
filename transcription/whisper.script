@@ -24,13 +24,22 @@ WHISPER_LOC="/data/$USER/pve"
 MODEL_SIZE="large"
 
 
+# JOBS -> How many files to transcribe at the same time. The job's CPUs are
+#         divided between them. Each needs its own copy of the model in memory
+#         (about 10 GB for "large"), so raise this only if the job has enough.
+
+JOBS=2
+
 ######################################
 ## No need to modify anything below ##
 ######################################
 
 mkdir -p transcripts
-shopt -s nullglob
-max_jobs=$SLURM_CPUS_PER_TASK
+shopt -s nullglob nocasematch      # nocasematch: also match .MP3, .WAV, ...
+cpus="${SLURM_CPUS_PER_TASK:-1}"
+threads=$(( cpus / JOBS > 0 ? cpus / JOBS : 1 ))
+export OMP_NUM_THREADS="$threads"
+pids=(); names=()
 
 for file in *; do
 
@@ -41,10 +50,12 @@ for file in *; do
                 "$file" \
                 --model "$MODEL_SIZE" \
                 --fp16 False \
+                --threads "$threads" \
                 --output_dir transcripts &
+            pids+=("$!"); names+=("$file")
 
             # limit parallel jobs
-            while [ "$(jobs -r | wc -l)" -ge "$max_jobs" ]; do
+            while [ "$(jobs -r | wc -l)" -ge "$JOBS" ]; do
                 sleep 1
             done
             ;;
@@ -53,4 +64,14 @@ for file in *; do
             ;;
     esac
 done
-wait
+
+# Wait for each file, and report the job as failed if any of them did
+failed=0
+for i in "${!pids[@]}"; do
+    if ! wait "${pids[$i]}"; then
+        echo "FAILED: ${names[$i]}" >&2
+        failed=$((failed + 1))
+    fi
+done
+echo "Transcribed $(( ${#pids[@]} - failed )) of ${#pids[@]} file(s)."
+[ "$failed" -eq 0 ]

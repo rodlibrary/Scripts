@@ -32,7 +32,12 @@ Usage:
 
 import argparse
 import logging
+import os
+import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 try:
@@ -56,7 +61,7 @@ log = logging.getLogger(__name__)
 
 def find_jp2_files(directory: Path):
     """Recursively find all .jp2 files in the given directory."""
-    files = directory.rglob("*.jp2")
+    files = directory.rglob("*")
     # Case-insensitive match on extension, sorted for deterministic order
     return sorted(
         {f for f in files if f.suffix.lower() == ".jp2"},
@@ -74,19 +79,22 @@ def ocr_image(path: Path, out_base: Path, lang: str = "eng", config: str = ""):
         if img.mode not in ("L", "RGB"):
             img = img.convert("RGB")
 
-        # Plain text
-        text = pytesseract.image_to_string(img, lang=lang, config=config)
-        out_base.with_suffix(".txt").write_text(text, encoding="utf-8")
-
-        # ALTO XML
-        alto_bytes = pytesseract.image_to_alto_xml(img, lang=lang, config=config)
-        out_base.with_suffix(".xml").write_bytes(alto_bytes)
-
-        # Searchable PDF
-        pdf_bytes = pytesseract.image_to_pdf_or_hocr(
-            img, lang=lang, config=config, extension="pdf"
-        )
-        out_base.with_suffix(".pdf").write_bytes(pdf_bytes)
+        # One Tesseract pass writes all three formats (txt, pdf, alto).
+        # The image is handed over as PNG, which is lossless.
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "page.png"
+            dpi = img.info.get("dpi")
+            img.save(page, compress_level=1, **({"dpi": dpi} if dpi else {}))
+            cmd = [pytesseract.pytesseract.tesseract_cmd, str(page), str(Path(tmp) / "out"),
+                   "-l", lang, *shlex.split(config, posix=os.name != "nt"), "txt", "pdf", "alto"]
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+            if proc.returncode != 0 or "Error during processing" in proc.stderr:
+                raise RuntimeError(proc.stderr.strip() or f"tesseract exit {proc.returncode}")
+            # Add the extension to the whole name: with_suffix() would turn both
+            # "page.001" and "page.002" into "page.txt", overwriting one another.
+            for ext in (".txt", ".xml", ".pdf"):
+                shutil.move(str(Path(tmp) / f"out{ext}"), str(out_base) + ext)
 
 
 def process_directory(
@@ -99,7 +107,7 @@ def process_directory(
 
     if not jp2_files:
         log.warning("No .jp2 files found in %s (searched recursively)", input_dir)
-        return
+        return 0
 
     log.info("Found %d .jp2 file(s) to process", len(jp2_files))
 
@@ -123,6 +131,7 @@ def process_directory(
 
     log.info("Output written to %s", output_dir)
     log.info("Done. Success: %d, Failed: %d", successes, failures)
+    return failures
 
 
 def main():
@@ -160,12 +169,14 @@ def main():
     output_dir = args.output_dir or (args.input_dir / "ocr_output")
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    process_directory(
+    failures = process_directory(
         input_dir=args.input_dir,
         output_dir=output_dir,
         lang=args.lang,
         config=args.config,
     )
+    if failures:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

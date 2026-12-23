@@ -77,7 +77,8 @@ Long texts:
 
 Parallelism:
   Each input file is independent, so we fan the work out across a
-  multiprocessing.Pool with one worker per requested CPU. Database exports
+  pool of processes with one worker per requested CPU (never more than
+  there are files or chunks). Database exports
   can be many GB in a single file, so those are additionally split into
   byte-range chunks (--db_chunk_mb) that are processed in parallel; each
   chunk starts at the first full line after its start offset. Each worker
@@ -97,14 +98,13 @@ import fnmatch
 import glob
 import html
 import json
-import multiprocessing as mp
 import sys
 from collections import Counter
 from email import policy
 from email.parser import BytesParser
 
 import pandas as pd
-from PIL import Image
+from PIL import Image, ImageSequence
 import pdfminer.high_level
 import pytesseract
 
@@ -350,8 +350,10 @@ def extract_text_from_pdf(pdf_path: str) -> str:
 
 def extract_text_from_image(image_path: str) -> str:
     """Extracts text from an image file using Tesseract OCR."""
-    img = Image.open(image_path)
-    return pytesseract.image_to_string(img)
+    # Every page: a scanned multi-page TIFF holds one image per page
+    with Image.open(image_path) as img:
+        return "\n".join(pytesseract.image_to_string(frame.convert("RGB"))
+                         for frame in ImageSequence.Iterator(img))
 
 
 def extract_text_from_txt(txt_path: str) -> str:
@@ -476,7 +478,7 @@ def analyze_structured_csv(analyzer: AnalyzerEngine, csv_path: str, language: st
     Returns a list of tuples:
         (column_name, row_index, RecognizerResult, cell_text)
     """
-    df = pd.read_csv(csv_path, dtype=str).fillna("")
+    df = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
 
     # PandasAnalysisBuilder inspects sample values per column and returns a
     # StructuredAnalysis(entity_mapping={col: entity}).
@@ -615,6 +617,37 @@ def _init_worker(cfg):
     else:
         supported = set(_worker_analyzer.get_supported_entities(cfg["language"]))
         cfg["analyzer_entities"] = [e for e in requested if e in supported]
+
+
+def run_tasks(func, tasks, num_procs, cfg):
+    """
+    Yield func(task) for every task, in the order they finish, using up to
+    `num_procs` worker processes (never more than there are tasks).
+
+    Uses ProcessPoolExecutor rather than multiprocessing.Pool: when a worker is
+    killed (usually for running out of memory), Pool waits forever for its
+    result, while this stops with an error.
+    """
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from concurrent.futures.process import BrokenProcessPool
+    num_procs = min(num_procs, len(tasks), 61)   # 61 is Windows' limit
+    if num_procs <= 1:
+        _init_worker(cfg)
+        for task in tasks:
+            yield func(task)
+        return
+    with ProcessPoolExecutor(max_workers=num_procs, initializer=_init_worker,
+                             initargs=(cfg,)) as pool:
+        futures = {pool.submit(func, task) for task in tasks}
+        try:
+            for future in as_completed(futures):
+                futures.discard(future)
+                yield future.result()
+        except BrokenProcessPool:
+            sys.exit(f"ERROR: a worker process was killed, most likely because the job ran out "
+                     f"of memory with {num_procs} workers. The output is INCOMPLETE: run it again "
+                     f"with more memory (sbatch --mem=...) or fewer workers "
+                     f"(sbatch --cpus-per-task=..., or --num_procs).")
 
 
 class _Collector:
@@ -1217,22 +1250,12 @@ def main():
 
         if not tasks:
             print(f"No files to analyze in {args.input_dir}")
-        elif num_procs == 1:
-            # Skip the Pool entirely for num_procs=1: same code path, one
-            # less process to reason about, and easier to debug locally.
-            _init_worker(cfg)
-            for task in tasks:
-                rows, errors = process_task(task)
+        else:
+            # Results are written as each task finishes, rather than waiting on
+            # the slowest one.
+            for rows, errors in run_tasks(process_task, tasks, num_procs, cfg):
                 writer.writerows(rows)
                 error_writer.writerows(errors)
-        else:
-            with mp.Pool(processes=num_procs, initializer=_init_worker,
-                         initargs=(cfg,)) as pool:
-                # imap_unordered so results/errors stream to disk as each
-                # task finishes, rather than waiting on the slowest one.
-                for rows, errors in pool.imap_unordered(process_task, tasks):
-                    writer.writerows(rows)
-                    error_writer.writerows(errors)
 
     print(f"Done. Results written to {output_csv_path}")
     print(f"Errors/warnings written to {error_csv_path}")

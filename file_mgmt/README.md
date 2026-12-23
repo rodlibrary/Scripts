@@ -18,10 +18,10 @@ A typical sequence for the PowerShell scripts is `organize.ps1` → `combinePDFs
 Groups files that share a name prefix. For example, `1965-03-12_studentnews_p01.pdf` and `1965-03-12_studentnews_p02.pdf` both go into a folder called `1965-03-12_student`.
 
 1. Edit `$sourceDir` on line 1.
-2. If your prefix isn't 18 characters long, change `Substring(0, 18)` on line 6.
+2. If your prefix isn't 18 characters long, change both 18s: `-lt 18` and `Substring(0, 18)`.
 3. Run `.\organize.ps1`.
 
-Files with names shorter than 18 characters cause an error and stay where they are.
+Files with names shorter than 18 characters are listed with a warning and stay where they are.
 
 ## combinePDFs.ps1
 
@@ -32,7 +32,7 @@ For every folder under the starting path, merges that folder's PDFs (in name ord
 1. Edit the folder path on line 5.
 2. Run `.\combinePDFs.ps1`.
 
-Run it only once per batch. The merged PDF is saved next to the pages, so a second run would merge it in again.
+It's safe to run again: a folder that already has its merged PDF is skipped. To merge a folder again, delete its merged PDF first.
 
 ## removeemptyfolders.ps1
 
@@ -41,7 +41,7 @@ Deletes every empty subfolder under the starting path.
 1. Edit the folder path in the script.
 2. Run `.\removeemptyfolders.ps1`.
 
-It checks one level at a time, so a folder that only contains other empty folders may need a second run.
+Folders that only contain other empty folders are removed too.
 
 ## find_scholarworks_links.py
 
