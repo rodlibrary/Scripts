@@ -24,7 +24,7 @@ Usage
 
    python summarize_docs_gemini.py /path/to/documents \
        --api-key YOUR_KEY \
-       --model gemini-2.5-flash \
+       --model gemini-3.8-flash \
        --output summaries.csv
 """
 
@@ -138,8 +138,8 @@ def main():
         help="Google AI Studio API key (falls back to GEMINI_API_KEY env var)"
     )
     parser.add_argument(
-        "--model", type=str, default="gemini-2.5-flash",
-        help="Gemini model to use (default: gemini-2.5-flash)"
+        "--model", type=str, default="gemini-3.8-flash",
+        help="Gemini model to use (default: gemini-3.8-flash)"
     )
     parser.add_argument(
         "--recursive", action="store_true",

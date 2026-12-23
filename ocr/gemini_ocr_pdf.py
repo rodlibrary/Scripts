@@ -35,7 +35,7 @@ Usage
     python gemini_ocr_pdf.py \
         --input ./pdfs \
         --output ./searchable_pdfs \
-        --model gemini-2.5-flash \
+        --model gemini-3.8-flash \
         --dpi 200 \
         --skip-existing
 
@@ -128,7 +128,6 @@ def ocr_page_with_gemini(
     config = types.GenerateContentConfig(
         response_mime_type="application/json",
         response_schema=RESPONSE_SCHEMA,
-        temperature=0,
     )
 
     last_error = None
@@ -276,8 +275,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--model",
-        default="gemini-2.5-flash",
-        help="Gemini model to use (default: gemini-2.5-flash).",
+        default="gemini-3.8-flash",
+        help="Gemini model to use (default: gemini-3.8-flash).",
     )
     parser.add_argument(
         "--dpi",
